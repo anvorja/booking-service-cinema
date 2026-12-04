@@ -1,26 +1,15 @@
-FROM python:3.12-slim
+FROM eclipse-temurin:21-jdk-alpine AS build
+WORKDIR /workspace
+COPY . .
+RUN ./gradlew --no-daemon -q :app-service:bootJar
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
-
-WORKDIR /app
-
-RUN apt-get update && apt-get install -y --no-install-recommends gcc libpq-dev && rm -rf /var/lib/apt/lists/*
-
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-
-COPY alembic.ini .
-COPY alembic/ ./alembic/
-COPY app/ ./app/
-
-RUN adduser --disabled-password --gecos "" appuser
+FROM eclipse-temurin:21-jre-alpine
+WORKDIR /opt/booking
+COPY --from=build /workspace/applications/app-service/build/libs/booking-service.jar app.jar
+RUN adduser -D appuser
 USER appuser
-
 EXPOSE 8004
-
-HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8004/health')"
-
-# Más que los 60-90 s del balanceador: si no, reutiliza conexiones ya cerradas y responde 502.
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8004", "--timeout-keep-alive", "120"]
+ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75"
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD wget -qO- http://localhost:8004/health > /dev/null
+ENTRYPOINT ["java", "-jar", "app.jar"]

@@ -1,0 +1,42 @@
+package co.cinemaplus.booking.events;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import co.cinemaplus.booking.kafka.KafkaConnection;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionTemplate;
+
+class OutboxPublisherTest {
+    private static final int STARTS = 3_000;
+
+    @Test
+    void whenStarted_shouldAlwaysKeepPublishing() throws InterruptedException {
+        final Semaphore polled = new Semaphore(0);
+        final TransactionTemplate transaction = mock(TransactionTemplate.class);
+        when(transaction.execute(any())).thenAnswer(call -> {
+            polled.release();
+            return 0;
+        });
+        final Outbox outbox = mock(Outbox.class);
+        doAnswer(call -> {
+            Thread.sleep(call.<Long>getArgument(0) * 1_000);
+            return null;
+        }).when(outbox).await(anyLong());
+        final KafkaConnection connection = new KafkaConnection(true, "kafka:9092", "PLAINTEXT", "", "", "group");
+
+        for (int start = 1; start <= STARTS; start++) {
+            polled.drainPermits();
+            final OutboxPublisher publisher = new OutboxPublisher(outbox, null, transaction, connection);
+            publisher.start();
+            assertThat(polled.tryAcquire(2, TimeUnit.SECONDS)).as("arranque %d", start).isTrue();
+            publisher.stop();
+        }
+    }
+}

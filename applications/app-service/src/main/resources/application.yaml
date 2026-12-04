@@ -1,0 +1,50 @@
+# Lee las mismas variables de entorno que la versión en Python.
+server:
+  port: 8004
+  shutdown: graceful
+  # Más que los 60-90 s del balanceador: si no, reutiliza conexiones ya cerradas y responde 502.
+  tomcat.keep-alive-timeout: 120s
+spring:
+  application.name: booking-service
+  threads.virtual.enabled: true
+  main.banner-mode: "off"
+  jackson.property-naming-strategy: SNAKE_CASE
+  data.redis:
+    url: ${REDIS_URL:redis://localhost:6379}
+    timeout: 1s
+    connect-timeout: 1s
+management:
+  endpoints.web:
+    base-path: /
+    exposure.include: prometheus
+    path-mapping.prometheus: metrics
+logging.level.org.apache.kafka: ERROR
+
+booking:
+  database:
+    url: ${DATABASE_URL}
+    migrate-on-start: ${MIGRATE_ON_START:true}
+  api:
+    jwt-secret: ${JWT_SECRET}
+    internal-token: ${INTERNAL_SERVICE_TOKEN:}
+  services:
+    catalog-url: ${CATALOG_SERVICE_URL:http://catalog-service:8006}
+    payment-url: ${PAYMENT_SERVICE_URL:http://payment-service:8003}
+    internal-token: ${INTERNAL_SERVICE_TOKEN:}
+  kafka:
+    enabled: ${KAFKA_ENABLED:false}
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:}
+    security-protocol: ${KAFKA_SECURITY_PROTOCOL:SASL_SSL}
+    api-key: ${KAFKA_API_KEY:}
+    api-secret: ${KAFKA_API_SECRET:}
+    group-id: ${KAFKA_GROUP_ID:booking-service-group}
+  checkout:
+    retry-interval-seconds: ${PAYMENT_RETRY_INTERVAL_SECONDS:60}
+    max-attempts: ${PAYMENT_MAX_INIT_ATTEMPTS:3}
+    inventory-timeout-seconds: ${INVENTORY_DECISION_TIMEOUT_SECONDS:120}
+    lifetime-seconds: ${PAYMENT_CHECKOUT_TTL_SECONDS:600}
+    result-grace-seconds: ${PAYMENT_RESULT_GRACE_SECONDS:900}
+  prices:
+    preferential-surcharge: ${PREFERENTIAL_SURCHARGE:5700}
+    preferential-rows: ${PREFERENTIAL_ROWS:K,L,M,N,O,P}
+    concession-service-fee: ${CONCESSION_SERVICE_FEE:4800}

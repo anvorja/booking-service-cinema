@@ -1,12 +1,2 @@
-# Lint del CI (job "Lint"): reglas por defecto de Ruff (errores de pyflakes y
-# de sintaxis). Versión fijada en .github/workflows/ci-cd.yml.
+# Lint de las pruebas de contrato (contract/), lo único en Python de esta rama.
 target-version = "py312"
-
-[lint]
-# `Model.columna == True` es la forma de SQLAlchemy de filtrar por booleanos:
-# `is True` rompería la consulta.
-ignore = ["E712"]
-
-[lint.per-file-ignores]
-# Los modelos se importan aquí para registrarlos en SQLAlchemy.
-"app/models/__init__.py" = ["F401"]
