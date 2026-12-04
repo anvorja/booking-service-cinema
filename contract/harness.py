@@ -5,8 +5,10 @@ import os
 import subprocess
 import threading
 import time
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import httpx
 import jwt
@@ -45,6 +47,14 @@ def until(check, timeout: float, what: str, every: float = 0.3):
     raise AssertionError(f"No ocurrió en {timeout:.0f}s: {what}")
 
 
+def starts_at(showtime: int) -> datetime:
+    """Las funciones 8000 + n empiezan dentro de n minutos (8500 + n: hace n minutos). El resto, muy lejos."""
+    now = datetime.now(ZoneInfo("America/Bogota"))
+    if showtime >= 8500:
+        return now - timedelta(minutes=showtime - 8500)
+    return now + timedelta(minutes=showtime - 8000) if showtime >= 8000 else datetime(2099, 1, 1, 19)
+
+
 class Neighbours:
     """catalog (funciones y mapa de sillas) y payment (reembolsos)."""
 
@@ -69,7 +79,9 @@ class Neighbours:
                 if parts[-1] == "seats":  # sin plantilla de sala: cualquier silla existe
                     return self.reply(404, {})
                 if parts[-2] == "showtimes" and int(parts[-1]) < 9000:
-                    return self.reply(200, {"id": int(parts[-1]), "show_date": "2099-01-01", "show_time": "19:00",
+                    starts = starts_at(int(parts[-1]))
+                    return self.reply(200, {"id": int(parts[-1]), "show_date": f"{starts:%Y-%m-%d}",
+                                            "show_time": f"{starts:%H:%M}",
                                             "available_tickets": 100, "capacity": 100, "format": "2d_dubbed",
                                             "theater_name": "Chipichape", "theater_location": "Cali"})
                 return self.reply(404, {})
