@@ -89,7 +89,19 @@ async def _handle_user_deactivated(payload: dict, db_factory) -> None:
     logger.info("Usuario desactivado en cinema_booking | user_id=%s", user_id)
 
 
-_ALLOWED_MOVIE_FIELDS = {"price", "available_tickets", "max_capacity", "title", "genre", "duration", "rating", "poster_url"}
+async def _handle_user_reactivated(payload: dict, db_factory) -> None:
+    """Vuelve a permitir las compras de un usuario."""
+    from sqlalchemy import text
+
+    with db_factory() as db:
+        db.execute(
+            text("UPDATE users SET is_active = true, updated_at = now() WHERE id = :uid"),
+            {"uid": int(payload["user_id"])},
+        )
+        db.commit()
+
+
+_ALLOWED_MOVIE_FIELDS = {"is_active", "price", "available_tickets", "max_capacity", "title", "genre", "duration", "rating", "poster_url"}
 
 
 async def _handle_movie_updated(payload: dict, db_factory) -> None:
@@ -198,6 +210,15 @@ async def _handle_inventory_reserved(payload: dict, db_factory) -> None:
         if not purchase:
             logger.warning("inventory.reserved para orden inexistente | order_id=%s", order_id)
             return
+        if purchase.status == PurchaseStatus.CANCELLED:
+            # inventory respondió cuando la compra ya se había cancelado: ese cupo nadie lo va a usar.
+            logger.info("Reserva tardía, se libera el cupo | order_id=%s", order_id)
+            enqueue(db, "inventory.release", {
+                "order_id": order_id, "movie_id": purchase.movie_id, "quantity": purchase.quantity,
+            })
+            db.commit()
+            notify()
+            return
         if purchase.status != PurchaseStatus.PENDING:
             logger.info(
                 "inventory.reserved ignorado — orden ya no está PENDING | order_id=%s status=%s",
@@ -235,6 +256,7 @@ async def _handle_payment_failed(payload: dict, db_factory) -> None:
 _HANDLERS: dict = {
     "user.registered":        _handle_user_registered,
     "user.deactivated":       _handle_user_deactivated,
+    "user.reactivated":       _handle_user_reactivated,
     "movie.created":          _handle_movie_created,
     "movie.updated":          _handle_movie_updated,
     "movie.deactivated":      _handle_movie_deactivated,
@@ -283,6 +305,7 @@ async def _run_consumer(db_factory) -> None:
         sasl_plain_password=settings.KAFKA_API_SECRET,
         ssl_context=ssl_context,
         group_id=settings.KAFKA_GROUP_ID,
+        retry_backoff_ms=1000,  # con Kafka caído, un intento por segundo y no cientos
         # "earliest" garantiza que si el consumer se reinicia antes de hacer commit
         # del offset (p.ej. durante un cold-start), no pierde mensajes ya publicados.
         # Todos los handlers son idempotentes, así que reprocesar es seguro.
