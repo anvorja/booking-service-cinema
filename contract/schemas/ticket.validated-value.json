@@ -1,0 +1,16 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "TicketValidated",
+  "description": "Publicado por booking-service cuando un scanner valida una boleta en la entrada. Consumido por notification-service (email/SMS al cliente) y cualquier servicio de auditoría o analítica de asistencia.",
+  "type": "object",
+  "required": ["ticket_code", "seat_number", "purchase_id", "scanned_at", "scanner_id", "scanner_email"],
+  "properties": {
+    "ticket_code":    { "type": "string",  "description": "Código único de la boleta escaneada (ej: CINE-XXXXXXXX)" },
+    "seat_number":    { "type": "string",  "description": "Número o etiqueta del asiento (ej: GENERAL-1)" },
+    "purchase_id":    { "type": "integer", "description": "ID de la compra a la que pertenece la boleta" },
+    "scanned_at":     { "type": "string",  "format": "date-time", "description": "Timestamp ISO 8601 UTC del momento exacto del escaneo" },
+    "scanner_id":     { "type": "integer", "description": "ID del usuario con rol scanner o admin que validó la boleta" },
+    "scanner_email":  { "type": "string",  "format": "email", "description": "Email del scanner para trazabilidad de auditoría" }
+  },
+  "additionalProperties": false
+}

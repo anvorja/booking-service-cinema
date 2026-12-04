@@ -1,0 +1,64 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PaymentInitiated",
+  "description": "Publicado por booking-service cuando el inventario ya reservó la orden y hay que cobrarla. Consumido por payment-service, que crea el cobro en Wompi (Web Checkout, referencia cinemaplus-<uuid>) en cinema_payments. La persona paga en Wompi; el resultado llega por el webhook, al volver de Wompi o por el reconciliador, y payment-service publica payment.success o payment.failed. No lleva datos de pago: la persona los ingresa en Wompi. Idempotente por order_id (los reintentos del reconciliador de booking reutilizan el mismo cobro).",
+  "type": "object",
+  "required": ["flow", "amount", "expires_at", "order_context"],
+  "properties": {
+    "flow": {
+      "type": "string",
+      "enum": ["wompi"],
+      "description": "Web Checkout de Wompi (los flujos card/pse con datos de tarjeta en el evento se retiraron)"
+    },
+    "amount": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "Monto total a cobrar (pesos)"
+    },
+    "expires_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Hasta cuándo se puede pagar el enlace (expiration-time de Wompi). Lo fija booking-service porque retiene los asientos hasta entonces; es el mismo en todos los reintentos."
+    },
+    "order_context": {
+      "type": "object",
+      "description": "Contexto completo de la orden para que payment-service pueda publicar payment.success / payment.failed con todos los campos necesarios",
+      "required": ["order_id", "user_id", "user_email", "customer_name", "movie_id", "movie_title", "quantity", "total_amount", "purchase_created_at"],
+      "properties": {
+        "order_id":            { "type": "integer" },
+        "user_id":             { "type": "integer" },
+        "user_email":          { "type": "string", "format": "email" },
+        "customer_name":       { "type": "string" },
+        "movie_id":            { "type": "integer" },
+        "movie_title":         { "type": "string" },
+        "movie_genre":         { "type": ["string", "null"] },
+        "movie_duration":      { "type": ["integer", "null"] },
+        "movie_rating":        { "type": ["string", "null"] },
+        "quantity":            { "type": "integer", "minimum": 1 },
+        "total_amount":        { "type": "number", "exclusiveMinimum": 0 },
+        "purchase_created_at": { "type": "string", "format": "date-time" },
+        "show_date":           { "type": ["string", "null"] },
+        "show_time":           { "type": ["string", "null"] },
+        "showtime_id":         { "type": ["integer", "null"] },
+        "theater_name":        { "type": ["string", "null"] },
+        "theater_location":    { "type": ["string", "null"] },
+        "show_format":         { "type": ["string", "null"] },
+        "tickets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["code", "seat", "status"],
+            "properties": {
+              "code":   { "type": "string" },
+              "seat":   { "type": "string" },
+              "status": { "type": "string", "enum": ["ACTIVE", "USED", "CANCELLED"] }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
