@@ -4,7 +4,7 @@ import logging
 from datetime import datetime, date as date_type, timedelta
 from typing import List, Optional
 from anyio import CapacityLimiter, to_thread
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from sqlalchemy import or_, func, case, text
 from sqlalchemy.orm import Session, selectinload, joinedload
 
@@ -45,22 +45,23 @@ router = APIRouter(prefix="/api/v1/purchases", tags=["purchases"])
 _BUYING = CapacityLimiter(10)
 
 
-def _create_purchase(purchase_data: PurchaseCreate, user_id: int) -> PurchaseResponse:
+def _create_purchase(purchase_data: PurchaseCreate, user_id: int, idempotency_key: str | None) -> PurchaseResponse:
     with SessionLocal() as db:
-        return PurchaseResponse.from_orm(asyncio.run(svc_create_purchase(db, user_id, purchase_data)))
+        return PurchaseResponse.from_orm(asyncio.run(svc_create_purchase(db, user_id, purchase_data, idempotency_key)))
 
 
 @router.post("", response_model=PurchaseResponse, status_code=status.HTTP_201_CREATED)
 async def create_purchase_endpoint(
     purchase_data: PurchaseCreate,
     current_user: User = Depends(get_current_user),
+    idempotency_key: Optional[str] = Header(None, min_length=8, max_length=64),
 ):
     """
-    Crear una nueva compra de boletos.
+    Crear una nueva compra de boletos. Repetir la petición con el mismo Idempotency-Key devuelve la misma compra.
     Orquestada por booking-service: persiste PENDING → publica order.created
     → inventario decide → booking inicia el pago → payment-service emite el resultado.
     """
-    return await to_thread.run_sync(_create_purchase, purchase_data, current_user.id, limiter=_BUYING)
+    return await to_thread.run_sync(_create_purchase, purchase_data, current_user.id, idempotency_key, limiter=_BUYING)
 
 
 @router.get("", response_model=List[PurchaseListResponse])

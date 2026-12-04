@@ -1,7 +1,9 @@
 """Contrato HTTP de booking: lo que usan la web, el escáner, admin, user y catalog."""
+from concurrent.futures import ThreadPoolExecutor
+
 import httpx
 import pytest
-from harness import API, INTERNAL, bearer, new_showtime, post_purchase
+from harness import API, INTERNAL, bearer, new_showtime, post_purchase, sql
 
 PURCHASE = {"id", "user_id", "movie_id", "quantity", "total_amount", "status", "created_at", "is_confirmed",
             "movie_title", "user_full_name", "tickets", "lines"}
@@ -40,6 +42,26 @@ def test_compras_imposibles(bus):
     assert post_purchase(movie_id=999).status_code == 404
     assert post_purchase(showtime_id=9999).status_code == 404
     assert httpx.post(API, json={"movie_id": 2, "quantity": 1}, timeout=20).status_code in (401, 403)
+
+
+def test_reintentar_no_compra_dos_veces(buy):
+    """Se corta la conexión y la web repite la petición, incluso antes de que termine la primera."""
+    attempt = {"headers": {**bearer(), "Idempotency-Key": "intento-1"}, "timeout": 30,
+               "json": {"movie_id": 2, "quantity": 1, "showtime_id": (show := new_showtime()), "selected_seats": ["F1"]}}
+    with ThreadPoolExecutor(5) as pool:
+        answers = [job.result() for job in [pool.submit(httpx.post, API, **attempt) for _ in range(5)]]
+    assert {(a.status_code, a.json()["id"]) for a in answers} == {(201, answers[0].json()["id"])}
+    assert sql("SELECT count(*) FROM purchases WHERE showtime_id = %s", show) == [(1,)]
+
+    beto = httpx.post(API, **{**attempt, "headers": {**bearer("beto"), "Idempotency-Key": "intento-1"}})
+    assert beto.status_code == 409  # la clave de otra persona no da acceso a su compra
+
+
+def test_reintentar_una_compra_cancelada_compra_de_nuevo(bus):
+    attempt = {"headers": {**bearer(), "Idempotency-Key": "intento-2"}, "timeout": 30, "json": {"movie_id": 2, "quantity": 1}}
+    first = httpx.post(API, **attempt).json()["id"]
+    sql("UPDATE purchases SET status = 'CANCELLED' WHERE id = %s RETURNING id", first)
+    assert httpx.post(API, **attempt).json()["id"] != first
 
 
 def test_no_se_venden_funciones_que_ya_empezaron(bus):

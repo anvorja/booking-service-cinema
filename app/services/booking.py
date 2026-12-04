@@ -209,11 +209,27 @@ async def _derive_showtime_id(
         return None
 
 
-async def create_purchase(db: Session, user_id: int, purchase_data: PurchaseCreate) -> Purchase:
+def _previous_attempt(db: Session, user_id: int, key: str) -> Purchase | None:
+    """La compra que ya creó este mismo intento. Si otra copia aún la está creando, la espera."""
+    db.execute(text("SELECT pg_advisory_xact_lock(72005, hashtext(:attempt))"), {"attempt": f"{user_id}:{key}"})
+    purchase = db.query(Purchase).filter(Purchase.user_id == user_id, Purchase.idempotency_key == key).first()
+    if purchase and purchase.status in (PurchaseStatus.CANCELLED, PurchaseStatus.REFUNDED):
+        purchase.idempotency_key = None  # ya no sirve: se compra de nuevo
+        db.flush()
+        return None
+    return purchase
+
+
+async def create_purchase(
+    db: Session, user_id: int, purchase_data: PurchaseCreate, idempotency_key: str | None = None,
+) -> Purchase:
     """
     Crea una compra en estado PENDING y deja el contexto de pago
     en Redis para que el saga continúe por eventos.
     """
+    if idempotency_key and (previous := _previous_attempt(db, user_id, idempotency_key)):
+        return previous
+
     if not redis_client.is_available():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -358,6 +374,7 @@ async def create_purchase(db: Session, user_id: int, purchase_data: PurchaseCrea
             show_date=resolved_show_date,
             show_time=resolved_show_time,
             showtime_id=effective_showtime_id,
+            idempotency_key=idempotency_key,
             lines=[
                 PurchaseLine(
                     kind=PurchaseLineKind(line.kind),
