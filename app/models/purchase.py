@@ -42,6 +42,11 @@ class Purchase(BaseModel):
     show_time: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
     showtime_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
 
+    # Identifica el intento de compra: si se corta la conexión y la persona reintenta, no compra dos veces.
+    idempotency_key: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+
+    __table_args__ = (Index("ux_purchases_idempotency_key", "user_id", "idempotency_key", unique=True),)
+
     user: Mapped["User"] = relationship("User")  # type: ignore
     movie: Mapped["Movie"] = relationship("Movie")  # type: ignore
     tickets: Mapped[List["Ticket"]] = relationship(
