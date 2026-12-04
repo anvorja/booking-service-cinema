@@ -180,6 +180,12 @@ cd ../infra-cinema
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build booking-service
 ```
 
+## Eventos que no se pierden (outbox)
+
+Cada evento se guarda en la misma transacción que el cambio que anuncia (tabla `booking_outbox`). Un proceso aparte
+lo publica en Kafka y reintenta hasta lograrlo. Puede llegar repetido, pero no perderse. La migración se aplica sola
+al arrancar. Las pruebas de este flujo están en [`contract/`](contract/README.md).
+
 ## Flujo de trabajo: Gitflow
 
 | Rama        | Sale de   | Entra a (vía PR)         | Método en GitHub | Para |

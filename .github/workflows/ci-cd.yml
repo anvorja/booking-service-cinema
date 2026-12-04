@@ -89,11 +89,30 @@ jobs:
           path: image.tar.gz
           retention-days: 1
 
+  contract:
+    name: Contrato (Kafka y HTTP)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: docker build -q -t booking-service-cinema:contract .
+      - name: Pruebas de contrato
+        working-directory: contract
+        run: |
+          pip install -q -r requirements.txt
+          pytest -q
+      - name: Logs si algo falla
+        if: failure()
+        run: tail -n 200 contract/ultima-ejecucion.log
+
   publish:
     name: Publicar imagen
     # Push a main o develop, y solo después de que pasaron los checks exigidos.
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
-    needs: [lint, quality, docker]
+    needs: [lint, quality, docker, contract]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:

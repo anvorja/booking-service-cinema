@@ -1,5 +1,4 @@
 # app/api/purchases.py
-import asyncio
 import logging
 from datetime import datetime, date as date_type, time as time_type, timedelta
 from typing import List, Optional
@@ -9,7 +8,7 @@ from sqlalchemy.orm import Session, selectinload, joinedload
 
 from app.core.database import get_db
 from app.api.dependencies import get_current_user, verify_internal_token
-from app.kafka.producer import publish_event
+from app.kafka.producer import enqueue, notify
 from app.core.config import settings
 from app.models.concession import ConcessionItem
 from app.models.movie import Movie
@@ -54,26 +53,6 @@ async def create_purchase_endpoint(
         user_id=current_user.id,
         purchase_data=purchase_data,
     )
-
-    order_created_payload = {
-        "order_id": purchase.id,
-        "user_id": current_user.id,
-        "user_email": current_user.email,
-        "movie_id": purchase.movie_id,
-        "quantity": purchase.quantity,
-        "showtime_id": purchase.showtime_id,
-    }
-
-    # Publicar de forma directa (no fire-and-forget) para detectar fallos de Kafka
-    # inmediatamente. Si falla, la compra quedó en PENDING y el reconciler la cancela
-    # en 120s, pero al menos el error queda visible en los logs.
-    try:
-        await publish_event("order.created", order_created_payload)
-    except Exception as kafka_exc:
-        logger.error(
-            "order.created publish failed for purchase_id=%s — saga will NOT start: %s",
-            purchase.id, kafka_exc,
-        )
 
     return PurchaseResponse.from_orm(purchase)
 
@@ -242,12 +221,11 @@ async def cancel_purchase(
         ticket.status = TicketStatus.CANCELLED
 
     purchase.status = PurchaseStatus.REFUNDED
-    db.commit()
+    db.flush()
     db.refresh(purchase)
 
-    # Preparar respuesta y payload mientras la sesión está activa
-    response = PurchaseResponse.from_orm(purchase)
-    refund_payload = {
+    # El reembolso y su evento se guardan juntos: si Kafka está caído, no se pierde.
+    enqueue(db, "order.refunded", {
         "order_id":       purchase.id,
         "user_id":        current_user.id,
         "user_email":     current_user.email,
@@ -259,12 +237,11 @@ async def cancel_purchase(
         "transaction_id": transaction_id,
         "cancelled_at":   purchase.updated_at.isoformat() if purchase.updated_at else None,
         "showtime_id":    purchase.showtime_id,
-    }
-
-    # Publicar en background — no bloquea la respuesta HTTP
-    asyncio.create_task(publish_event("order.refunded", refund_payload))
-
-    return response
+    })
+    db.commit()
+    notify()
+    db.refresh(purchase)
+    return PurchaseResponse.from_orm(purchase)
 
 
 @router.get("/internal/movies/{movie_id}/used-ticket", dependencies=[Depends(verify_internal_token)])
@@ -626,17 +603,17 @@ async def validate_ticket(
         )
 
     ticket.status = TicketStatus.USED
-    db.commit()
-    db.refresh(ticket)
-
-    # Publicar evento para auditoría y notificaciones
-    asyncio.create_task(publish_event("ticket.validated", {
+    # Evento para auditoría y notificaciones
+    enqueue(db, "ticket.validated", {
         "ticket_code":  ticket.ticket_code,
         "seat_number":  ticket.seat_number,
         "purchase_id":  ticket.purchase_id,
         "scanned_at":   datetime.utcnow().isoformat(),
         "scanner_id":   current_user.id,
         "scanner_email": current_user.email,
-    }))
+    })
+    db.commit()
+    notify()
+    db.refresh(ticket)
 
     return TicketResponse.from_orm(ticket)

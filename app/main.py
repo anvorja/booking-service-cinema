@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from prometheus_fastapi_instrumentator import Instrumentator
 
 from app.core.config import settings
-from app.kafka.producer import start_producer, stop_producer
+from app.kafka.producer import run_outbox
 from app.api.purchases import router as purchases_router
 
 logging.basicConfig(
@@ -86,7 +86,7 @@ async def lifespan(_app: FastAPI):
             "will NEVER run. Set KAFKA_ENABLED=true in Render env vars."
         )
 
-    await start_producer()
+    outbox_task = asyncio.create_task(run_outbox())
 
     from app.kafka.consumer import start_consumer
     from app.core.database import SessionLocal
@@ -109,7 +109,11 @@ async def lifespan(_app: FastAPI):
             await _reconciler_task
         except asyncio.CancelledError:
             pass
-    await stop_producer()
+    outbox_task.cancel()
+    try:
+        await outbox_task
+    except asyncio.CancelledError:
+        pass
 
 
 app = FastAPI(title="Booking Service", lifespan=lifespan)

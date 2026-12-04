@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core import redis_client, circuit_breaker
 from app.core.redis_client import hold_seat, reassign_hold, release_seats_for_order, inventory_was_reserved
-from app.kafka.producer import publish_event as _publish_kafka_event
+from app.kafka.producer import enqueue, notify
 from app.models.movie import Movie
 from app.models.purchase import Purchase, PurchaseLine, PurchaseLineKind, Ticket, PurchaseStatus, TicketStatus
 from app.models.user import User
@@ -116,7 +116,7 @@ async def _validate_and_hold_seats(
             acquired.append(code)
         else:
             # Otro usuario tomó el asiento — liberar los que ya adquirimos
-            release_seats_for_order(showtime_id, acquired)
+            release_seats_for_order(showtime_id, acquired, order_id)
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"El asiento {code} acaba de ser reservado por otro usuario. Selecciona otro.",
@@ -307,6 +307,11 @@ async def create_purchase(db: Session, user_id: int, purchase_data: PurchaseCrea
     else:
         _tmp_order_id = None
 
+    created_id: int | None = None
+
+    def _hold_owners() -> list[int]:
+        return [o for o in (_tmp_order_id, created_id) if o is not None]
+
     stored_payment_info = _build_pending_payment_info()
 
     # Resolve show_date/show_time/theater: prefer showtime entity values over free-form fields
@@ -353,6 +358,7 @@ async def create_purchase(db: Session, user_id: int, purchase_data: PurchaseCrea
         )
         db.add(purchase)
         db.flush()
+        created_id = purchase.id
 
         # Reasignar holds al order_id real — usa SET atómico (sin soltar la clave)
         # para evitar la ventana de carrera que existía entre release_seat + hold_seat.
@@ -379,23 +385,34 @@ async def create_purchase(db: Session, user_id: int, purchase_data: PurchaseCrea
             resolved_show_format=resolved_show_format,
             effective_showtime_id=effective_showtime_id,
         )
+        order_created = {
+            "order_id": purchase.id,
+            "user_id": user.id,
+            "user_email": user.email,
+            "movie_id": purchase.movie_id,
+            "quantity": purchase.quantity,
+        }
+        if purchase.showtime_id is not None:
+            order_created["showtime_id"] = purchase.showtime_id
+        enqueue(db, "order.created", order_created)
         db.commit()
+        notify()
         db.refresh(purchase)
         return purchase
 
     except HTTPException:
         db.rollback()
-        _delete_pending_payment_context(purchase.id if "purchase" in locals() else None)
+        _delete_pending_payment_context(created_id)
         # Liberar holds si la DB falló después de haberlos reasignado
         if purchase_data.selected_seats and effective_showtime_id:
-            release_seats_for_order(effective_showtime_id, purchase_data.selected_seats)
+            release_seats_for_order(effective_showtime_id, purchase_data.selected_seats, *_hold_owners())
         raise
     except Exception as e:
         db.rollback()
-        _delete_pending_payment_context(purchase.id if "purchase" in locals() else None)
+        _delete_pending_payment_context(created_id)
         # Liberar holds si la DB falló
         if purchase_data.selected_seats and effective_showtime_id:
-            release_seats_for_order(effective_showtime_id, purchase_data.selected_seats)
+            release_seats_for_order(effective_showtime_id, purchase_data.selected_seats, *_hold_owners())
         logger.error("DB error creating purchase: %s", e)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -606,15 +623,16 @@ async def trigger_payment_for_order(db_factory, order_id: int) -> None:
     }
 
     try:
-        await _publish_kafka_event("payment.initiated", event)
-        _update_pending_payment_context(order_id, state="awaiting_payment_result", last_error=None)
         with db_factory() as db:
             purchase = db.query(Purchase).filter(Purchase.id == order_id).first()
             if purchase and purchase.status == PurchaseStatus.PENDING:
                 _set_purchase_payment_state(db, purchase, "awaiting_payment_result", payment_attempts=next_attempt)
+                enqueue(db, "payment.initiated", event)
                 db.commit()
+        notify()
+        _update_pending_payment_context(order_id, state="awaiting_payment_result", last_error=None)
     except Exception as exc:
-        logger.error("payment.initiated publish failed | order_id=%s | error=%s", order_id, exc)
+        logger.error("No se pudo pedir el cobro | order_id=%s | error=%s", order_id, exc)
         _update_pending_payment_context(
             order_id,
             state="payment_retry",
@@ -644,10 +662,15 @@ async def mark_purchase_cancelled(
 
         _set_purchase_payment_state(db, purchase, "failed", failure_reason=reason)
         purchase.status = PurchaseStatus.CANCELLED
-        db.commit()
-        movie_id = purchase.movie_id
-        quantity = purchase.quantity
         showtime_id = purchase.showtime_id
+        if release_inventory:
+            enqueue(db, "inventory.release", {
+                "order_id": order_id,
+                "movie_id": purchase.movie_id,
+                "quantity": purchase.quantity,
+            })
+        db.commit()
+    notify()
 
     # Liberar holds Redis si hay contexto de pago con asientos retenidos
     context = _load_pending_payment_context(order_id)
@@ -656,24 +679,12 @@ async def mark_purchase_cancelled(
         ctx_showtime_id = ec.get("showtime_id") or showtime_id
         seats = [
             t["seat"] for t in ec.get("tickets", [])
-            if t.get("seat", "").startswith(tuple("ABCDEFGHIJ"))
+            if t.get("seat") and not t["seat"].startswith("GENERAL-")
         ]
         if ctx_showtime_id and seats:
-            release_seats_for_order(ctx_showtime_id, seats)
+            release_seats_for_order(ctx_showtime_id, seats, order_id)
 
     _delete_pending_payment_context(order_id)
-
-    if release_inventory:
-        from app.kafka.producer import publish_event
-
-        await publish_event(
-            "inventory.release",
-            {
-                "order_id": order_id,
-                "movie_id": movie_id,
-                "quantity": quantity,
-            },
-        )
 
 
 async def confirm_purchase_from_payment(db_factory, payload: dict[str, Any]) -> None:
@@ -784,7 +795,21 @@ async def confirm_purchase_from_payment(db_factory, payload: dict[str, Any]) -> 
         )
         purchase.status = PurchaseStatus.CONFIRMED
         showtime_id_for_release = purchase.showtime_id
+        # notification-service escucha purchase.confirmed (no payment.success) para
+        # no enviar correos de compras que se cancelan por doble venta.
+        context = (_load_pending_payment_context(order_id) or {}).get("event_context") or payload
         try:
+            db.flush()
+            enqueue(db, "purchase.confirmed", {
+                **context,
+                "order_id":          order_id,
+                "transaction_id":    payload.get("transaction_id"),
+                "payment_last_four": payload.get("payment_last_four", "****"),
+                "tickets": [
+                    {"code": t.ticket_code, "seat": t.seat_number, "status": "ACTIVE"}
+                    for t in db.query(Ticket).filter(Ticket.purchase_id == order_id).order_by(Ticket.id)
+                ],
+            })
             db.commit()
         except IntegrityError as exc:
             # Última barrera (ix_ticket_showtime_seat): otra compra ya tiene la
@@ -808,30 +833,9 @@ async def confirm_purchase_from_payment(db_factory, payload: dict[str, Any]) -> 
 
     # Liberar holds Redis tras confirmar los tickets en DB
     if showtime_id_for_release and created_seats:
-        release_seats_for_order(showtime_id_for_release, created_seats)
+        release_seats_for_order(showtime_id_for_release, created_seats, order_id)
 
-    # Publicar purchase.confirmed con los datos reales del email.
-    # Este evento se publica SOLO si la compra se confirmó sin conflictos.
-    # La notification-service escucha purchase.confirmed (no payment.success) para
-    # evitar enviar correos de compras que luego se cancelan por doble venta.
-    context = _load_pending_payment_context(order_id)
-    ec = (context or {}).get("event_context", {})
-
-    with db_factory() as _db:
-        real_tickets = [
-            {"code": t.ticket_code, "seat": t.seat_number, "status": "ACTIVE"}
-            for t in _db.query(Ticket).filter(Ticket.purchase_id == order_id).all()
-        ]
-
-    confirmed_event = {
-        **ec,
-        "order_id":          order_id,
-        "transaction_id":    payload.get("transaction_id") or ec.get("transaction_id"),
-        "payment_last_four": payload.get("payment_last_four", "****"),
-        "tickets":           real_tickets,
-    }
-    await _publish_kafka_event("purchase.confirmed", confirmed_event)
-
+    notify()
     _update_pending_payment_context(order_id, state="payment_succeeded")
     _delete_pending_payment_context(order_id)
 

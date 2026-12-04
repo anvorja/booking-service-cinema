@@ -1,0 +1,60 @@
+# Entorno aislado de las pruebas de contrato. Todos los secretos son falsos.
+# BOOKING_IMAGE elige qué booking se prueba (Python o Java): las pruebas son las mismas.
+name: booking-contract
+
+services:
+  kafka:
+    image: apache/kafka:3.9.1
+    ports: ["127.0.0.1:49092:49092"]
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_LISTENERS: INTERNAL://:9092,HOST://:49092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,HOST://localhost:49092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,HOST:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 3s
+      timeout: 10s
+      retries: 30
+
+  postgres:
+    image: postgres:16-alpine
+    ports: ["127.0.0.1:45432:5432"]
+    environment:
+      POSTGRES_USER: ci
+      POSTGRES_PASSWORD: ci
+      POSTGRES_DB: cinema_booking
+    healthcheck:
+      test: ["CMD-SHELL", "psql -U ci -d cinema_booking -c 'select 1'"]
+      interval: 2s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+
+  booking:
+    image: ${BOOKING_IMAGE:-booking-service-cinema:contract}
+    ports: ["127.0.0.1:48004:8004"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    environment:
+      DATABASE_URL: postgresql://ci:ci@postgres:5432/cinema_booking
+      JWT_SECRET: contrato-valor-falso-de-32-caracteres
+      INTERNAL_SERVICE_TOKEN: interno-falso
+      REDIS_URL: redis://redis:6379
+      KAFKA_ENABLED: "true"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_SECURITY_PROTOCOL: PLAINTEXT
+      KAFKA_GROUP_ID: booking-contract
+      PAYMENT_SERVICE_URL: http://host.docker.internal:48080
+      CATALOG_SERVICE_URL: http://host.docker.internal:48080
+      # El reconciliador corre cada 5 s y espera 60 s a inventory.
+      PAYMENT_RETRY_INTERVAL_SECONDS: "5"
+      INVENTORY_DECISION_TIMEOUT_SECONDS: "60"

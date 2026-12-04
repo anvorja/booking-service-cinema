@@ -108,8 +108,21 @@ def inventory_was_reserved(order_id: int) -> bool:
         return False
 
 
-def release_seats_for_order(showtime_id: int, seat_codes: List[str]) -> None:
-    """Elimina todos los holds de un order en un pipeline Redis."""
+# Borra la retención solo si sigue siendo de una de las compras indicadas.
+_RELEASE_IF_OWNER = """
+local owner = redis.call('GET', KEYS[1])
+for _, order in ipairs(ARGV) do
+    if owner == order then return redis.call('DEL', KEYS[1]) end
+end
+return 0
+"""
+
+
+def release_seats_for_order(showtime_id: int, seat_codes: List[str], *order_ids: int) -> None:
+    """
+    Libera las sillas retenidas por una compra. Si la retención venció y otra
+    persona tomó la silla, no se toca.
+    """
     if not seat_codes:
         return
     client = _get_client()
@@ -118,7 +131,7 @@ def release_seats_for_order(showtime_id: int, seat_codes: List[str]) -> None:
     try:
         pipe = client.pipeline(transaction=False)
         for code in seat_codes:
-            pipe.delete(f"seat:hold:{showtime_id}:{code}")
+            pipe.eval(_RELEASE_IF_OWNER, 1, f"seat:hold:{showtime_id}:{code}", *[str(o) for o in order_ids])
         pipe.execute()
     except Exception as exc:
         logger.error(

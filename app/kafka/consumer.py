@@ -14,9 +14,11 @@ import json
 import logging
 import ssl
 from datetime import datetime, timezone
+from typing import Any
 
 from aiokafka import AIOKafkaConsumer
 from app.core.config import settings
+from app.kafka.producer import enqueue, notify
 from app.services.booking import (
     confirm_purchase_from_payment,
     fail_purchase_from_payment,
@@ -245,20 +247,29 @@ _HANDLERS: dict = {
 _RESTART_DELAY = 10
 
 
-async def _send_to_dlq(topic: str, payload: dict, error: Exception) -> None:
-    """Publica el mensaje fallido en el topic DLQ correspondiente antes de commitear el offset."""
-    from app.kafka.producer import publish_event
-    dlq_topic = f"{topic}.dlq"
+def _readable(raw: bytes | None) -> Any:
     try:
-        await publish_event(dlq_topic, {
+        return json.loads(raw)
+    except (TypeError, ValueError):
+        return None if raw is None else raw.decode("utf-8", errors="replace")
+
+
+def _send_to_dlq(topic: str, raw: bytes | None, error: Exception, db_factory) -> None:
+    """
+    Aparta el mensaje fallido en <topic>.dlq antes de confirmar el offset. Si
+    tampoco se puede guardar (base caída), lanza: el mensaje se vuelve a leer.
+    """
+    dlq_topic = f"{topic}.dlq"
+    with db_factory() as db:
+        enqueue(db, dlq_topic, {
             "original_topic": topic,
-            "original_payload": payload,
-            "error": str(error),
+            "original_payload": _readable(raw),
+            "error": str(error) or type(error).__name__,
             "failed_at": datetime.now(timezone.utc).isoformat(),
         })
-        logger.warning("Mensaje enviado al DLQ | dlq_topic=%s", dlq_topic)
-    except Exception as dlq_exc:
-        logger.error("No se pudo publicar al DLQ | dlq_topic=%s | error=%s", dlq_topic, dlq_exc)
+        db.commit()
+    notify()
+    logger.warning("Mensaje apartado en la cola de errores | dlq_topic=%s", dlq_topic)
 
 
 async def _run_consumer(db_factory) -> None:
@@ -277,7 +288,6 @@ async def _run_consumer(db_factory) -> None:
         # Todos los handlers son idempotentes, así que reprocesar es seguro.
         auto_offset_reset="earliest",
         enable_auto_commit=False,
-        value_deserializer=lambda v: json.loads(v.decode("utf-8")),
     )
 
     await consumer.start()
@@ -288,10 +298,11 @@ async def _run_consumer(db_factory) -> None:
             handler = _HANDLERS.get(msg.topic)
             if handler:
                 try:
-                    await handler(msg.value, db_factory)
+                    # Se decodifica aquí: un mensaje que no es JSON se aparta, no tumba el consumidor.
+                    await handler(json.loads(msg.value), db_factory)
                 except Exception as e:
                     logger.error("Error procesando %s: %s", msg.topic, e)
-                    await _send_to_dlq(msg.topic, msg.value, e)
+                    _send_to_dlq(msg.topic, msg.value, e, db_factory)
             await consumer.commit()
     except asyncio.CancelledError:
         raise
