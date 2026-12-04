@@ -213,11 +213,10 @@ async def create_purchase(db: Session, user_id: int, purchase_data: PurchaseCrea
     Crea una compra en estado PENDING y deja el contexto de pago
     en Redis para que el saga continúe por eventos.
     """
-    payment_cache = redis_client._get_client()
-    if payment_cache is None:
+    if not redis_client.is_available():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Redis no disponible para procesar compras asíncronas.",
+            detail="No podemos procesar compras en este momento. Intenta de nuevo en unos minutos.",
         )
 
     movie = db.query(Movie).filter(
@@ -723,7 +722,7 @@ async def confirm_purchase_from_payment(db_factory, payload: dict[str, Any]) -> 
         else:
             late = False
     if late:
-        await refund_uncollectable_payment(order_id, "El pago llegó cuando la compra ya estaba cancelada.")
+        await refund_uncollectable_payment(db_factory, order_id, "El pago llegó cuando la compra ya estaba cancelada.")
         return
 
     with db_factory() as db:
@@ -774,7 +773,7 @@ async def confirm_purchase_from_payment(db_factory, payload: dict[str, Any]) -> 
                     reason=f"El asiento {conflict.seat_number} ya fue vendido a otra persona.",
                     release_inventory=True,
                 )
-                await refund_uncollectable_payment(order_id, "Doble venta del asiento: se devuelve el pago.")
+                await refund_uncollectable_payment(db_factory, order_id, "Doble venta del asiento: se devuelve el pago.")
                 return
 
         existing_codes = {ticket.ticket_code for ticket in purchase.tickets}
@@ -842,7 +841,7 @@ async def confirm_purchase_from_payment(db_factory, payload: dict[str, Any]) -> 
             reason="Una de tus sillas ya fue vendida a otra persona. Te devolvemos el pago.",
             release_inventory=True,
         )
-        await refund_uncollectable_payment(order_id, "Doble venta al emitir los tickets.")
+        await refund_uncollectable_payment(db_factory, order_id, "Doble venta al emitir los tickets.")
         return
 
     # Liberar holds Redis tras confirmar los tickets en DB
@@ -874,6 +873,8 @@ def _should_release_inventory_for_purchase(purchase: Purchase) -> bool:
 
 
 async def reconcile_pending_purchases(db_factory) -> None:
+    await _retry_pending_refunds(db_factory)
+
     now = _utcnow()
     stale_before = now - timedelta(seconds=settings.PAYMENT_FLOW_STALE_SECONDS)
     inventory_timeout_before = now - timedelta(seconds=settings.INVENTORY_DECISION_TIMEOUT_SECONDS)
@@ -980,7 +981,7 @@ async def reconcile_pending_purchases(db_factory) -> None:
                 )
                 # Si el pago sí se aprobó y el evento se perdió, se devuelve;
                 # si nunca se cobró, payment-service responde que no hay nada.
-                await refund_uncollectable_payment(purchase.id, "Compra cancelada por vencimiento.")
+                await refund_uncollectable_payment(db_factory, purchase.id, "Compra cancelada por vencimiento.")
                 continue
 
             if attempts < settings.PAYMENT_MAX_INIT_ATTEMPTS and (
@@ -1044,23 +1045,40 @@ async def call_refund_service(order_id: int) -> dict:
         )
 
 
-async def refund_uncollectable_payment(order_id: int, reason: str) -> None:
+async def refund_uncollectable_payment(db_factory, order_id: int, reason: str) -> None:
     """
     Un pago aprobado para una compra que no se puede entregar: se devuelve.
-    Best effort desde un consumer de Kafka — si falla queda en el log para
-    devolverlo a mano desde el panel de Wompi.
+    Queda anotado antes de pedirlo: si payment-service no responde, el
+    reconciliador lo reintenta hasta lograrlo.
     """
+    with db_factory() as db:
+        purchase = db.get(Purchase, order_id)
+        purchase.payment_info = {**(purchase.payment_info or {}), "refund_pending": reason}
+        db.commit()
+    await _try_pending_refund(db_factory, order_id)
+
+
+async def _try_pending_refund(db_factory, order_id: int) -> None:
     try:
         result = await call_refund_service(order_id)
-        if result.get("refund_status") is None:
-            logger.info("Sin cobro que devolver | order_id=%s | motivo=%s", order_id, reason)
-        else:
-            logger.warning(
-                "Pago devuelto | order_id=%s | motivo=%s | refund_status=%s | ref=%s",
-                order_id, reason, result.get("refund_status"), result.get("reference"),
-            )
     except HTTPException as exc:
-        logger.error(
-            "NO se pudo devolver el pago — revisar en Wompi | order_id=%s | motivo=%s | error=%s",
-            order_id, reason, exc.detail,
-        )
+        logger.error("Devolución pendiente, se reintentará | order_id=%s | error=%s", order_id, exc.detail)
+        return
+    with db_factory() as db:
+        purchase = db.get(Purchase, order_id)
+        info = dict(purchase.payment_info or {})
+        reason = info.pop("refund_pending", None)
+        info.update(refund_status=result.get("refund_status"), refund_detail=result.get("detail"))
+        purchase.payment_info = info
+        db.commit()
+    logger.info("Devolución resuelta | order_id=%s | motivo=%s | %s", order_id, reason, result.get("refund_status"))
+
+
+async def _retry_pending_refunds(db_factory) -> None:
+    with db_factory() as db:
+        pending = [order_id for (order_id,) in db.query(Purchase.id).filter(
+            Purchase.status == PurchaseStatus.CANCELLED,
+            Purchase.payment_info["refund_pending"].as_string().isnot(None),
+        )]
+    for order_id in pending:
+        await _try_pending_refund(db_factory, order_id)

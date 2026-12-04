@@ -50,6 +50,7 @@ async def _get_producer() -> AIOKafkaProducer:
             value_serializer=lambda v: json.dumps(v).encode("utf-8"),
             acks="all",
             enable_idempotence=True,
+            retry_backoff_ms=1000,
         )
         try:
             await producer.start()

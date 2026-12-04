@@ -32,6 +32,16 @@ def _get_client():
         return None
 
 
+def is_available() -> bool:
+    """Comprueba la conexión: el cliente se conserva aunque Redis se caiga después."""
+    client = _get_client()
+    try:
+        return client is not None and bool(client.ping())
+    except Exception as exc:
+        logger.warning("Redis no responde: %s", exc)
+        return False
+
+
 def is_blacklisted(token: str) -> bool:
     """Return True if token has been blacklisted by auth-service."""
     client = _get_client()
