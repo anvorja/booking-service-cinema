@@ -2,17 +2,16 @@
 from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from jose import JWTError, jwt
-from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.database import get_db
+from app.core.database import SessionLocal
 from app.core import redis_client
 from app.models.user import User
 
 security = HTTPBearer()
 
 
-async def verify_internal_token(x_internal_token: str = Header(None)) -> None:
+def verify_internal_token(x_internal_token: str = Header(None)) -> None:
     """
     Guard para rutas /internal/* consumidas por otros microservicios
     (no por el usuario final). Ver INTERNAL_SERVICE_TOKEN en config.py.
@@ -21,9 +20,8 @@ async def verify_internal_token(x_internal_token: str = Header(None)) -> None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid internal token")
 
 
-async def get_current_user(
+def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(security),
-    db: Session = Depends(get_db),
 ) -> User:
     """
     Valida el JWT, verifica blacklist en Redis y devuelve el usuario.
@@ -52,7 +50,9 @@ async def get_current_user(
     except JWTError:
         raise credentials_exception
 
-    user = db.query(User).filter(User.email == user_email, User.is_active == True).first()
+    # Conexión corta: la petición puede tener que esperar su turno, y no debe retenerla.
+    with SessionLocal() as db:
+        user = db.query(User).filter(User.email == user_email, User.is_active == True).first()
     if not user:
         raise credentials_exception
 

@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from aiokafka import AIOKafkaConsumer
+from aiokafka.errors import CommitFailedError
 from app.core.config import settings
 from app.kafka.producer import enqueue, notify
 from app.services.booking import (
@@ -294,6 +295,14 @@ def _send_to_dlq(topic: str, raw: bytes | None, error: Exception, db_factory) ->
     logger.warning("Mensaje apartado en la cola de errores | dlq_topic=%s", dlq_topic)
 
 
+async def _commit(consumer: AIOKafkaConsumer) -> None:
+    """Si el grupo se reorganizó mientras tanto, otra copia vuelve a leer el mensaje: no hay que reiniciar nada."""
+    try:
+        await consumer.commit()
+    except CommitFailedError:
+        logger.warning("El mensaje lo volverá a leer otra copia del servicio")
+
+
 async def _run_consumer(db_factory) -> None:
     ssl_context = ssl.create_default_context()
     consumer = AIOKafkaConsumer(
@@ -306,6 +315,8 @@ async def _run_consumer(db_factory) -> None:
         ssl_context=ssl_context,
         group_id=settings.KAFKA_GROUP_ID,
         retry_backoff_ms=1000,  # con Kafka caído, un intento por segundo y no cientos
+        request_timeout_ms=15_000,  # un nodo que muere sin avisar no contesta nunca: no esperarlo 40 s
+        metadata_max_age_ms=30_000,  # cada cuánto busca temas nuevos: con el valor de fábrica tardaba 5 minutos
         # "earliest" garantiza que si el consumer se reinicia antes de hacer commit
         # del offset (p.ej. durante un cold-start), no pierde mensajes ya publicados.
         # Todos los handlers son idempotentes, así que reprocesar es seguro.
@@ -322,11 +333,12 @@ async def _run_consumer(db_factory) -> None:
             if handler:
                 try:
                     # Se decodifica aquí: un mensaje que no es JSON se aparta, no tumba el consumidor.
-                    await handler(json.loads(msg.value), db_factory)
+                    # En otro hilo: consultar la base aquí detendría la red, y Kafka daría por muerta a esta copia.
+                    await asyncio.to_thread(asyncio.run, handler(json.loads(msg.value), db_factory))
                 except Exception as e:
                     logger.error("Error procesando %s: %s", msg.topic, e)
                     _send_to_dlq(msg.topic, msg.value, e, db_factory)
-            await consumer.commit()
+            await _commit(consumer)
     except asyncio.CancelledError:
         raise
     finally:

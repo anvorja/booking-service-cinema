@@ -11,7 +11,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.database import SessionLocal
+from app.core.database import BackgroundSession
 from app.models.outbox import OutboxEvent
 
 logger = logging.getLogger(__name__)
@@ -19,12 +19,13 @@ logger = logging.getLogger(__name__)
 # Cada cuánto se revisa la outbox si nadie avisa (y cada cuánto se reintenta con Kafka caído).
 _POLL_SECONDS = 3
 _SEND_TIMEOUT_SECONDS = 10
-_BATCH = 50
+_BATCH = 500
 # Clave arbitraria pero fija: solo una réplica publica a la vez, para no desordenar.
 _LOCK_KEY = 72_004_002
 
 _producer: AIOKafkaProducer | None = None
 _wake = asyncio.Event()
+_loop: asyncio.AbstractEventLoop | None = None
 
 
 def enqueue(db: Session, topic: str, payload: dict[str, Any]) -> None:
@@ -34,7 +35,8 @@ def enqueue(db: Session, topic: str, payload: dict[str, Any]) -> None:
 
 def notify() -> None:
     """Publica ya, sin esperar a la siguiente revisión. Se llama después del commit."""
-    _wake.set()
+    if _loop is not None:
+        _loop.call_soon_threadsafe(_wake.set)
 
 
 async def _get_producer() -> AIOKafkaProducer:
@@ -49,6 +51,7 @@ async def _get_producer() -> AIOKafkaProducer:
             ssl_context=ssl.create_default_context(),
             value_serializer=lambda v: json.dumps(v).encode("utf-8"),
             acks="all",
+            request_timeout_ms=5000,  # un nodo que muere sin avisar no contesta nunca: no esperarlo 40 s
             enable_idempotence=True,
             retry_backoff_ms=1000,
         )
@@ -71,18 +74,26 @@ async def _close_producer() -> None:
             logger.warning("El productor de Kafka no cerró bien: %s", exc)
 
 
+async def _send(events: list[OutboxEvent]) -> list[Any]:
+    """Los envía en orden sin esperar la confirmación de uno para mandar el siguiente."""
+    producer = await _get_producer()
+    sending = [await producer.send(event.topic, event.payload) for event in events]
+    return await asyncio.gather(*sending, return_exceptions=True)
+
+
 async def _publish_pending() -> int:
     """Publica en orden. Al menos una vez: un evento puede repetirse, nunca perderse."""
-    with SessionLocal() as db:
+    with BackgroundSession() as db:
         if not db.scalar(text("SELECT pg_try_advisory_xact_lock(:key)"), {"key": _LOCK_KEY}):
             return 0
         events = db.scalars(
             select(OutboxEvent).where(OutboxEvent.published_at.is_(None)).order_by(OutboxEvent.id).limit(_BATCH)
         ).all()
         try:
-            for event in events:
-                producer = await _get_producer()
-                await asyncio.wait_for(producer.send_and_wait(event.topic, event.payload), _SEND_TIMEOUT_SECONDS)
+            results = await asyncio.wait_for(_send(events), _SEND_TIMEOUT_SECONDS) if events else []
+            for event, result in zip(events, results, strict=True):
+                if isinstance(result, BaseException):
+                    raise result
                 event.published_at = datetime.now(timezone.utc)
                 logger.info("Evento publicado | topic=%s | id=%s", event.topic, event.id)
         finally:
@@ -91,6 +102,8 @@ async def _publish_pending() -> int:
 
 
 async def run_outbox() -> None:
+    global _loop
+    _loop = asyncio.get_running_loop()
     if not settings.KAFKA_ENABLED:
         logger.info("Kafka deshabilitado — la outbox no se publica")
         return

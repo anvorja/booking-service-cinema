@@ -9,6 +9,7 @@ from typing import Any, List
 
 import httpx
 from fastapi import HTTPException, status
+from sqlalchemy import func, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -582,6 +583,14 @@ def _set_purchase_payment_state(db: Session, purchase: Purchase, status_value: s
     db.add(purchase)
 
 
+def _lock_purchase(db: Session, order_id: int) -> Purchase | None:
+    """
+    La compra, bloqueada hasta el commit: otra copia del servicio puede estar cambiándola.
+    No hacer await con la compra bloqueada: quien la espere detendría a este mismo proceso.
+    """
+    return db.query(Purchase).filter(Purchase.id == order_id).with_for_update().first()
+
+
 async def trigger_payment_for_order(db_factory, order_id: int) -> None:
     context = _load_pending_payment_context(order_id)
     if context is None:
@@ -601,65 +610,41 @@ async def trigger_payment_for_order(db_factory, order_id: int) -> None:
         return
 
     next_attempt = attempts + 1
-    # El enlace de Wompi vence a la misma hora en todos los reintentos: el
-    # cobro es uno solo (payment-service lo reutiliza por order_id).
-    expires_at = context.get("payment_expires_at") or (
-        _utcnow() + timedelta(seconds=settings.PAYMENT_CHECKOUT_TTL_SECONDS)
-    ).isoformat()
-    _update_pending_payment_context(
-        order_id,
-        state="payment_initiated",
-        attempts=next_attempt,
-        last_attempt_at=_utcnow_iso(),
-        last_error=None,
-        payment_expires_at=expires_at,
-    )
-
-    with db_factory() as db:
-        purchase = db.query(Purchase).filter(Purchase.id == order_id).first()
-        if purchase and purchase.status == PurchaseStatus.PENDING:
-            _set_purchase_payment_state(
-                db,
-                purchase,
-                "payment_initiated",
-                payment_attempts=next_attempt,
-                payment_expires_at=expires_at,
-            )
-            db.commit()
-
     payment_request = context["payment_request"]
-    event = {
-        "flow": payment_request["flow"],
-        **payment_request["payload"],
-        "expires_at": expires_at,
-        "order_context": context["event_context"],
-    }
-
+    attempt = {"attempts": next_attempt, "last_attempt_at": _utcnow_iso()}
     try:
         with db_factory() as db:
-            purchase = db.query(Purchase).filter(Purchase.id == order_id).first()
-            if purchase and purchase.status == PurchaseStatus.PENDING:
-                _set_purchase_payment_state(db, purchase, "awaiting_payment_result", payment_attempts=next_attempt)
-                enqueue(db, "payment.initiated", event)
-                db.commit()
-        notify()
-        _update_pending_payment_context(order_id, state="awaiting_payment_result", last_error=None)
+            purchase = _lock_purchase(db, order_id)
+            if not purchase or purchase.status != PurchaseStatus.PENDING:
+                return
+            # El enlace de Wompi vence a la misma hora en todos los reintentos: el
+            # cobro es uno solo (payment-service lo reutiliza por order_id).
+            expires_at = (
+                context.get("payment_expires_at")
+                or (purchase.payment_info or {}).get("payment_expires_at")
+                or (_utcnow() + timedelta(seconds=settings.PAYMENT_CHECKOUT_TTL_SECONDS)).isoformat()
+            )
+            _set_purchase_payment_state(
+                db, purchase, "awaiting_payment_result", payment_attempts=next_attempt, payment_expires_at=expires_at,
+            )
+            enqueue(db, "payment.initiated", {
+                "flow": payment_request["flow"],
+                **payment_request["payload"],
+                "expires_at": expires_at,
+                "order_context": context["event_context"],
+            })
+            db.commit()
     except Exception as exc:
         logger.error("No se pudo pedir el cobro | order_id=%s | error=%s", order_id, exc)
         _update_pending_payment_context(
-            order_id,
-            state="payment_retry",
-            last_error="No fue posible publicar el evento de pago.",
+            order_id, state="payment_retry", last_error="No fue posible publicar el evento de pago.", **attempt,
         )
-        with db_factory() as db:
-            purchase = db.query(Purchase).filter(Purchase.id == order_id).first()
-            if purchase and purchase.status == PurchaseStatus.PENDING:
-                _set_purchase_payment_state(
-                    db, purchase, "payment_retry",
-                    payment_attempts=next_attempt,
-                    last_error="No fue posible publicar el evento de pago.",
-                )
-                db.commit()
+        return
+    notify()
+    # Se anota después de guardar: si el servicio muere antes, el cobro se vuelve a pedir en vez de darse por pedido.
+    _update_pending_payment_context(
+        order_id, state="awaiting_payment_result", last_error=None, payment_expires_at=expires_at, **attempt,
+    )
 
 
 async def mark_purchase_cancelled(
@@ -669,7 +654,7 @@ async def mark_purchase_cancelled(
     release_inventory: bool,
 ) -> None:
     with db_factory() as db:
-        purchase = db.query(Purchase).filter(Purchase.id == order_id).first()
+        purchase = _lock_purchase(db, order_id)
         if not purchase or purchase.status != PurchaseStatus.PENDING:
             return
 
@@ -726,7 +711,7 @@ async def confirm_purchase_from_payment(db_factory, payload: dict[str, Any]) -> 
         return
 
     with db_factory() as db:
-        purchase = db.query(Purchase).filter(Purchase.id == order_id).first()
+        purchase = _lock_purchase(db, order_id)
         if not purchase or purchase.status != PurchaseStatus.PENDING:
             return
 
@@ -792,9 +777,10 @@ async def confirm_purchase_from_payment(db_factory, payload: dict[str, Any]) -> 
             )
             created_seats.append(ticket_payload["seat"])
 
-        movie = db.query(Movie).filter(Movie.id == purchase.movie_id).first()
-        if movie:
-            movie.available_tickets = max(movie.available_tickets - purchase.quantity, 0)
+        db.query(Movie).filter(Movie.id == purchase.movie_id).update(
+            {Movie.available_tickets: func.greatest(Movie.available_tickets - purchase.quantity, 0)},
+            synchronize_session=False,
+        )
 
         _set_purchase_payment_state(
             db,
@@ -873,6 +859,13 @@ def _should_release_inventory_for_purchase(purchase: Purchase) -> bool:
 
 
 async def reconcile_pending_purchases(db_factory) -> None:
+    """Solo una copia del servicio lo hace a la vez."""
+    with db_factory() as db:
+        if db.scalar(text("SELECT pg_try_advisory_xact_lock(72004003)")):
+            await _reconcile(db_factory)
+
+
+async def _reconcile(db_factory) -> None:
     await _retry_pending_refunds(db_factory)
 
     now = _utcnow()
@@ -929,8 +922,8 @@ async def reconcile_pending_purchases(db_factory) -> None:
                     db_factory,
                     order_id=purchase.id,
                     reason="No llegó una decisión de inventario a tiempo.",
-                    # Inventory never reserved → nothing to release
-                    release_inventory=False,
+                    # inventory puede estar reservando justo ahora; si no reservó, no libera nada.
+                    release_inventory=True,
                 )
             continue
 
