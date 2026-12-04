@@ -1,12 +1,14 @@
 # app/api/purchases.py
+import asyncio
 import logging
 from datetime import datetime, date as date_type, timedelta
 from typing import List, Optional
+from anyio import CapacityLimiter, to_thread
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import or_, func, case
+from sqlalchemy import or_, func, case, text
 from sqlalchemy.orm import Session, selectinload, joinedload
 
-from app.core.database import get_db
+from app.core.database import SessionLocal, get_db
 from app.api.dependencies import get_current_user, verify_internal_token
 from app.kafka.producer import enqueue, notify
 from app.core.clock import cinema_now, showtime_start
@@ -38,10 +40,19 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/purchases", tags=["purchases"])
 
 
+# Cada compra espera a catalog, que a su vez pregunta a booking por las sillas: con hilos aparte, las compras nunca ocupan
+# los que deben responderle. El resto espera su turno sin retener conexiones a la base.
+_BUYING = CapacityLimiter(10)
+
+
+def _create_purchase(purchase_data: PurchaseCreate, user_id: int) -> PurchaseResponse:
+    with SessionLocal() as db:
+        return PurchaseResponse.from_orm(asyncio.run(svc_create_purchase(db, user_id, purchase_data)))
+
+
 @router.post("", response_model=PurchaseResponse, status_code=status.HTTP_201_CREATED)
 async def create_purchase_endpoint(
     purchase_data: PurchaseCreate,
-    db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """
@@ -49,17 +60,11 @@ async def create_purchase_endpoint(
     Orquestada por booking-service: persiste PENDING → publica order.created
     → inventario decide → booking inicia el pago → payment-service emite el resultado.
     """
-    purchase = await svc_create_purchase(
-        db=db,
-        user_id=current_user.id,
-        purchase_data=purchase_data,
-    )
-
-    return PurchaseResponse.from_orm(purchase)
+    return await to_thread.run_sync(_create_purchase, purchase_data, current_user.id, limiter=_BUYING)
 
 
 @router.get("", response_model=List[PurchaseListResponse])
-async def get_my_purchases(
+def get_my_purchases(
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=10, ge=1, le=50),
     db: Session = Depends(get_db),
@@ -85,7 +90,7 @@ def _movie_or_404(db: Session, movie_id: int) -> Movie:
 
 
 @router.get("/pricing", response_model=PricingResponse)
-async def get_pricing(movie_id: int = Query(..., gt=0), db: Session = Depends(get_db)):
+def get_pricing(movie_id: int = Query(..., gt=0), db: Session = Depends(get_db)):
     """
     Precios para mostrar en la compra: boleta General (precio de la película),
     Preferencial (+ recargo), filas preferenciales, menú de comida y valor por
@@ -113,7 +118,7 @@ async def get_pricing(movie_id: int = Query(..., gt=0), db: Session = Depends(ge
 
 
 @router.post("/quote", response_model=QuoteResponse)
-async def quote_purchase(purchase_data: PurchaseCreate, db: Session = Depends(get_db)):
+def quote_purchase(purchase_data: PurchaseCreate, db: Session = Depends(get_db)):
     """
     Desglose y total exactos de una compra antes de crearla (mismo cálculo que
     POST /purchases). No reserva nada.
@@ -139,7 +144,7 @@ async def quote_purchase(purchase_data: PurchaseCreate, db: Session = Depends(ge
 
 
 @router.get("/{purchase_id}", response_model=PurchaseResponse)
-async def get_purchase_detail(
+def get_purchase_detail(
     purchase_id: int,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -156,7 +161,7 @@ async def get_purchase_detail(
 
 
 @router.post("/{purchase_id}/cancel", response_model=PurchaseResponse)
-async def cancel_purchase(
+def cancel_purchase(
     purchase_id: int,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -166,6 +171,10 @@ async def cancel_purchase(
     Valida que la función no haya comenzado (o esté a menos de 30 min de comenzar).
     Pide a payment-service devolver el dinero (Wompi) y restaura los tickets disponibles.
     """
+    # Se puede pulsar dos veces, y cada petición llegar a una copia distinta del servicio: solo la primera reembolsa.
+    if not db.scalar(text("SELECT pg_try_advisory_xact_lock(72004, :id)"), {"id": purchase_id}):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Esta compra ya se está cancelando.")
+
     purchase = (
         db.query(Purchase)
         .filter(Purchase.id == purchase_id, Purchase.user_id == current_user.id)
@@ -198,7 +207,7 @@ async def cancel_purchase(
     # con tarjeta; otros medios (PSE, Nequi…) quedan para devolver desde el
     # panel de Wompi (refund_status=manual_required).
     transaction_id = purchase.payment_info.get("transaction_id") if purchase.payment_info else None
-    refund = await call_refund_service(purchase.id)
+    refund = asyncio.run(call_refund_service(purchase.id))
     payment_info = dict(purchase.payment_info or {})
     payment_info.update(
         refund_status=refund.get("refund_status"),
@@ -207,9 +216,9 @@ async def cancel_purchase(
     purchase.payment_info = payment_info
 
     # Restaurar tickets disponibles en la película
-    movie = db.query(Movie).filter(Movie.id == purchase.movie_id).first()
-    if movie:
-        movie.available_tickets += purchase.quantity
+    db.query(Movie).filter(Movie.id == purchase.movie_id).update(
+        {Movie.available_tickets: Movie.available_tickets + purchase.quantity}, synchronize_session=False,
+    )
 
     # Cancelar tickets y marcar compra como reembolsada
     for ticket in purchase.tickets:
@@ -240,7 +249,7 @@ async def cancel_purchase(
 
 
 @router.get("/internal/movies/{movie_id}/used-ticket", dependencies=[Depends(verify_internal_token)])
-async def check_user_used_ticket(
+def check_user_used_ticket(
     movie_id: int,
     user_email: str = Query(...),
     db: Session = Depends(get_db),
@@ -276,7 +285,7 @@ async def check_user_used_ticket(
     response_model=List[InternalUserPurchaseResponse],
     dependencies=[Depends(verify_internal_token)],
 )
-async def get_user_purchases_internal(
+def get_user_purchases_internal(
     user_id: int,
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=100),
@@ -312,7 +321,7 @@ async def get_user_purchases_internal(
     response_model=List[InternalAdminPurchaseResponse],
     dependencies=[Depends(verify_internal_token)],
 )
-async def list_purchases_internal(
+def list_purchases_internal(
     skip: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
     movie_id: Optional[int] = Query(None),
@@ -340,7 +349,7 @@ async def list_purchases_internal(
     response_model=SalesReport,
     dependencies=[Depends(verify_internal_token)],
 )
-async def sales_report_internal(db: Session = Depends(get_db)):
+def sales_report_internal(db: Session = Depends(get_db)):
     total_purchases = db.query(Purchase).filter(Purchase.status == PurchaseStatus.CONFIRMED).count()
     total_revenue = db.query(func.sum(Purchase.total_amount)).filter(
         Purchase.status == PurchaseStatus.CONFIRMED
@@ -372,7 +381,7 @@ async def sales_report_internal(db: Session = Depends(get_db)):
     response_model=MovieSalesReport,
     dependencies=[Depends(verify_internal_token)],
 )
-async def report_by_movie_internal(db: Session = Depends(get_db)):
+def report_by_movie_internal(db: Session = Depends(get_db)):
     rows = (
         db.query(
             Movie.id.label("movie_id"),
@@ -417,7 +426,7 @@ async def report_by_movie_internal(db: Session = Depends(get_db)):
     response_model=DateSalesReport,
     dependencies=[Depends(verify_internal_token)],
 )
-async def report_by_date_internal(
+def report_by_date_internal(
     period: str = Query("daily", pattern="^(daily|weekly|monthly)$"),
     db: Session = Depends(get_db),
 ):
@@ -449,7 +458,7 @@ async def report_by_date_internal(
 
 
 @router.get("/showtimes/{showtime_id}/occupied-seats")
-async def get_occupied_seats(
+def get_occupied_seats(
     showtime_id: int,
     movie_id: Optional[int] = Query(default=None),
     show_date: Optional[date_type] = Query(default=None),
@@ -520,7 +529,7 @@ async def get_occupied_seats(
 
 
 @router.post("/tickets/{ticket_code}/validate", response_model=TicketResponse)
-async def validate_ticket(
+def validate_ticket(
     ticket_code: str,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),

@@ -30,7 +30,8 @@ config = context.config
 config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
 
 # Configurar logging según alembic.ini
-if config.config_file_name is not None:
+# Al migrar desde la aplicación se respetan sus registros: fileConfig los silenciaría.
+if config.config_file_name is not None and not config.attributes.get('keep_logging'):
     fileConfig(config.config_file_name)
 
 # Metadata objetivo para autogenerate
