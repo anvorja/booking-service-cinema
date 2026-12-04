@@ -1,0 +1,41 @@
+plugins {
+	id 'co.com.bancolombia.cleanArchitecture'
+	id 'org.springframework.boot' apply false
+    id 'org.sonarqube'
+}
+
+allprojects {
+    repositories {
+        mavenCentral()
+    }
+    dependencies {
+    }
+}
+
+// Force dependency versions to address reported vulnerabilities.
+dependenciesOverride {
+   ensure 'com.fasterxml.jackson.core:jackson-core:2.23.0'
+   ensure 'tools.jackson.core:jackson-core:3.3.0'
+}
+
+subprojects {
+    // Remove once it has been updated in Spring Boot
+    ext['jackson-2-bom.version'] = "2.23.0"
+    ext['jackson-bom.version'] = "3.3.0"
+}
+
+// Cobertura mínima del dominio: 90 % de líneas y ramas.
+configure(subprojects.findAll { it.name in ['model', 'usecase'] }) {
+    afterEvaluate {
+        tasks.named('jacocoTestCoverageVerification') {
+            dependsOn 'test'
+            violationRules {
+                rule {
+                    limit { counter = 'LINE'; minimum = 0.90 }
+                    limit { counter = 'BRANCH'; minimum = 0.90 }
+                }
+            }
+        }
+        tasks.named('check') { dependsOn 'jacocoTestCoverageVerification' }
+    }
+}

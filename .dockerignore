@@ -1,7 +1,7 @@
-__pycache__
-*.pyc
-.env
 .git
-*.md
-contract/
-pytest.ini
+.gradle
+build
+**/build
+build-cache
+contract
+.env*
