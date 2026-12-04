@@ -1,6 +1,6 @@
 # app/api/purchases.py
 import logging
-from datetime import datetime, date as date_type, time as time_type, timedelta
+from datetime import datetime, date as date_type, timedelta
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import or_, func, case
@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, selectinload, joinedload
 from app.core.database import get_db
 from app.api.dependencies import get_current_user, verify_internal_token
 from app.kafka.producer import enqueue, notify
+from app.core.clock import cinema_now, showtime_start
 from app.core.config import settings
 from app.models.concession import ConcessionItem
 from app.models.movie import Movie
@@ -181,23 +182,17 @@ async def cancel_purchase(
 
     # Validar que la función no haya comenzado
     if purchase.show_date:
-        today = date_type.today()
-        if purchase.show_date < today:
+        starts_at = showtime_start(purchase.show_date, purchase.show_time)
+        if starts_at <= cinema_now():
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="No se puede cancelar una función que ya ocurrió.",
             )
-        if purchase.show_date == today and purchase.show_time:
-            try:
-                h, m = map(int, purchase.show_time.split(':'))
-                show_dt = datetime.combine(purchase.show_date, time_type(h, m))
-                if datetime.now() >= show_dt - timedelta(minutes=30):
-                    raise HTTPException(
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        detail="No se puede cancelar con menos de 30 minutos antes de la función.",
-                    )
-            except (ValueError, AttributeError):
-                pass  # si no se puede parsear la hora, permitir cancelación
+        if starts_at - timedelta(minutes=30) <= cinema_now():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No se puede cancelar con menos de 30 minutos antes de la función.",
+            )
 
     # Devolver el dinero vía payment-service: Wompi anula las transacciones
     # con tarjeta; otros medios (PSE, Nequi…) quedan para devolver desde el

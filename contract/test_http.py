@@ -42,6 +42,18 @@ def test_compras_imposibles(bus):
     assert httpx.post(API, json={"movie_id": 2, "quantity": 1}, timeout=20).status_code in (401, 403)
 
 
+def test_no_se_venden_funciones_que_ya_empezaron(bus):
+    assert post_purchase(showtime_id=8501).status_code == 400  # empezó hace un minuto
+    assert post_purchase(showtime_id=8060).status_code == 201  # empieza en una hora
+    assert post_purchase(show_date="2020-01-01", show_time="19:00").status_code == 400
+
+
+def test_se_puede_cancelar_hasta_media_hora_antes(buy):
+    for showtime, expected in ((8120, 200), (8020, 400)):  # en dos horas, en veinte minutos
+        p = buy(showtime_id=showtime).reserve().approve().becomes("confirmed")
+        assert post(f"/{p.id}/cancel").status_code == expected
+
+
 def test_cada_quien_ve_lo_suyo(buy):
     p = buy()
     assert get(f"/{p.id}", headers=bearer()).json()["id"] == p.id

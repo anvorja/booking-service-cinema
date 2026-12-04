@@ -12,6 +12,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.clock import cinema_now, showtime_start
 from app.core.config import settings
 from app.core import redis_client, circuit_breaker
 from app.core.redis_client import hold_seat, reassign_hold, release_seats_for_order, inventory_was_reserved
@@ -252,6 +253,19 @@ async def create_purchase(db: Session, user_id: int, purchase_data: PurchaseCrea
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Only {movie.available_tickets} tickets available",
         )
+
+    # Se comprueba aquí y no solo en la cartelera: la persona pudo dejar la página abierta.
+    raw_date = showtime_data.get("show_date") if showtime_data else purchase_data.show_date
+    if raw_date:
+        starts_at = showtime_start(
+            date_type.fromisoformat(raw_date) if isinstance(raw_date, str) else raw_date,
+            showtime_data.get("show_time") if showtime_data else purchase_data.show_time,
+        )
+        if starts_at <= cinema_now():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Esta función ya empezó. Elige otra.",
+            )
 
     # El total lo decide el backend (boletas General/Preferencial + comida +
     # valor por servicio); el frontend nunca envía montos.
