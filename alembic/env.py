@@ -21,6 +21,7 @@ import app.models.user                        # noqa: E402,F401 — registrar ta
 import app.models.movie                       # noqa: E402,F401 — registrar tabla movies
 import app.models.purchase                    # noqa: E402,F401 — registrar tablas purchases + tickets + purchase_lines
 import app.models.concession                  # noqa: E402,F401 — registrar tabla concession_items
+import app.models.outbox                      # noqa: E402,F401 — registrar tabla booking_outbox
 
 # ── Alembic Config object ────────────────────────────────────────────────────
 config = context.config
