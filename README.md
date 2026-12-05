@@ -109,6 +109,15 @@ Todas en `.env.example`. Las esenciales: `DATABASE_URL`, `REDIS_URL`, `JWT_SECRE
 
 Con `KAFKA_ENABLED=false` las compras se crean, pero no avanzan.
 
+## Trazas
+
+Cada petición recibe un `trace_id` (OpenTelemetry, con `spring-boot-starter-opentelemetry`) que sigue por HTTP y por
+Kafka en el encabezado W3C `traceparent`. Sale en cada línea de log y vuelve al cliente en `X-Request-Id`. Las
+llamadas a catalog y payment también la llevan. Los eventos de la outbox guardan la traza de quien los generó
+(`trace_context`) y salen con ella; cada mensaje que consume se procesa dentro de la traza de quien lo publicó. Con
+`MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT` (lo pone `infra-cinema/docker-compose.monitoring.yml`) las
+trazas se envían a Jaeger; sin ella, el id igual viaja. Código en el módulo `trace-context`.
+
 ## Correr en local
 
 ```bash

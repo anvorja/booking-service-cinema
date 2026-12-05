@@ -107,6 +107,7 @@ class Bus:
         self.producer = Producer({"bootstrap.servers": KAFKA})
         self.seen: list[tuple[str, object]] = []
         self.keys: list[bytes | None] = []  # la clave de cada mensaje de seen, en el mismo orden
+        self.headers: list[dict[str, str]] = []  # y sus encabezados
         self.consumer = Consumer({"bootstrap.servers": KAFKA, "group.id": "observador", "enable.auto.commit": False})
         self.consumer.assign([TopicPartition(t, 0, 0) for t in TOPICS])
         self.alive = True
@@ -122,10 +123,12 @@ class Bus:
             except ValueError:
                 payload = msg.value()
             self.keys.append(msg.key())
+            self.headers.append({k: v.decode() for k, v in msg.headers() or []})
             self.seen.append((msg.topic(), payload))
 
-    def send(self, topic: str, payload) -> None:
-        self.producer.produce(topic, payload if isinstance(payload, bytes) else json.dumps(payload).encode())
+    def send(self, topic: str, payload, headers: dict[str, str] | None = None) -> None:
+        self.producer.produce(topic, payload if isinstance(payload, bytes) else json.dumps(payload).encode(),
+                              headers=list((headers or {}).items()))
         assert self.producer.flush(20) == 0
 
     @staticmethod
@@ -138,6 +141,9 @@ class Bus:
 
     def keys_of(self, topic: str, order: int) -> list[bytes | None]:
         return [k for (t, p), k in zip(list(self.seen), list(self.keys)) if t == topic and self._belongs(p, order)]
+
+    def headers_of(self, topic: str, order: int) -> list[dict[str, str]]:
+        return [h for (t, p), h in zip(list(self.seen), list(self.headers)) if t == topic and self._belongs(p, order)]
 
     def wait(self, topic: str, order: int, timeout: float = 20) -> dict:
         event = until(lambda: self.events(topic, order), timeout, f"{topic} de la compra {order}")[0]
@@ -174,8 +180,9 @@ def new_showtime() -> int:
     return next(_showtimes)
 
 
-def post_purchase(who="ana", timeout=30, **body) -> httpx.Response:
-    return httpx.post(API, json={"movie_id": 2, "quantity": 1, **body}, headers=bearer(who), timeout=timeout)
+def post_purchase(who="ana", timeout=30, headers=None, **body) -> httpx.Response:
+    return httpx.post(API, json={"movie_id": 2, "quantity": 1, **body}, headers={**bearer(who), **(headers or {})},
+                      timeout=timeout)
 
 
 def status(order: int) -> str:
@@ -185,18 +192,19 @@ def status(order: int) -> str:
 class Purchase:
     """Una compra y lo que responderían inventory y payment."""
 
-    def __init__(self, bus: Bus, seats=None, showtime=None, who="ana", **body):
+    def __init__(self, bus: Bus, seats=None, showtime=None, who="ana", headers=None, **body):
         self.bus = bus
         if seats:
             body |= {"selected_seats": seats, "quantity": len(seats), "showtime_id": showtime or new_showtime()}
-        res = post_purchase(who, **body)
+        res = post_purchase(who, headers=headers, **body)
         assert res.status_code == 201, res.text
+        self.response_headers = res.headers
         self.body = res.json()
         self.id = self.body["id"]
 
-    def reserve(self) -> "Purchase":
+    def reserve(self, headers: dict[str, str] | None = None) -> "Purchase":
         self.bus.send("inventory.reserved", {"order_id": self.id, "movie_id": 2, "quantity": self.body["quantity"],
-                                             "remaining": 9, "user_id": 7, "user_email": "ana@example.com"})
+                                             "remaining": 9, "user_id": 7, "user_email": "ana@example.com"}, headers)
         self.initiated = self.bus.wait("payment.initiated", self.id)
         return self
 

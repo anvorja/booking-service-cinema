@@ -18,6 +18,13 @@ management:
     base-path: /
     exposure.include: prometheus
     path-mapping.prometheus: metrics
+  # Trazas: todas, para seguir cada compra. Se envían solo si MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT
+  # tiene valor (http://jaeger:4318/v1/traces en local); sin él, el id igual viaja y sale en los logs. No va aquí con
+  # un valor por defecto vacío: Spring lo tomaría como configurado y no arrancaría.
+  tracing.sampling.probability: 1.0
+  # Las métricas siguen en /metrics para Prometheus y los logs en la salida estándar: no se envían por OTLP.
+  otlp.metrics.export.enabled: false
+  logging.export.otlp.enabled: false
 logging.level.org.apache.kafka: ERROR
 
 booking:
