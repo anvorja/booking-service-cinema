@@ -118,6 +118,13 @@ llamadas a catalog y payment también la llevan. Los eventos de la outbox guarda
 `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT` (lo pone `infra-cinema/docker-compose.monitoring.yml`) las
 trazas se envían a Jaeger; sin ella, el id igual viaja. Código en el módulo `trace-context`.
 
+## Llamadas a otros servicios
+
+Las llamadas a catalog y payment reintentan hasta 3 veces, esperando al azar entre 0 y una cota que se duplica
+(`Backoff`). A catalog, ante un fallo de red o un 502, 503 o 504. El reembolso a payment, solo si la conexión no llegó
+a abrirse: si payment lo recibió, pudo estar anulando el cobro en Wompi. Con payment caído, el circuit breaker deja de
+insistir 60 s.
+
 ## Correr en local
 
 ```bash
