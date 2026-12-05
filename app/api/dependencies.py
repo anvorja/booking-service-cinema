@@ -1,11 +1,11 @@
 # app/api/dependencies.py
+import hmac
+
 from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from jose import JWTError, jwt
-
 from app.core.config import settings
 from app.core.database import SessionLocal
-from app.core import redis_client
+from app.core import redis_client, tokens
 from app.models.user import User
 
 security = HTTPBearer()
@@ -16,7 +16,9 @@ def verify_internal_token(x_internal_token: str = Header(None)) -> None:
     Guard para rutas /internal/* consumidas por otros microservicios
     (no por el usuario final). Ver INTERNAL_SERVICE_TOKEN en config.py.
     """
-    if not settings.INTERNAL_SERVICE_TOKEN or x_internal_token != settings.INTERNAL_SERVICE_TOKEN:
+    # compare_digest: el tiempo de la comparación no revela cuántos caracteres acertó.
+    if (not settings.INTERNAL_SERVICE_TOKEN or not x_internal_token
+            or not hmac.compare_digest(x_internal_token, settings.INTERNAL_SERVICE_TOKEN)):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid internal token")
 
 
@@ -42,13 +44,11 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    try:
-        payload = jwt.decode(token, settings.JWT_SECRET, algorithms=[settings.JWT_ALGORITHM])
-        user_email: str = payload.get("sub")
-        if not user_email:
-            raise credentials_exception
-    except JWTError:
+    # Firma (RS256), emisor, vencimiento y que sea de acceso: el refresh solo sirve en auth-service.
+    claims = tokens.access_claims(token)
+    if claims is None:
         raise credentials_exception
+    user_email: str = claims["sub"]
 
     # Conexión corta: la petición puede tener que esperar su turno, y no debe retenerla.
     with SessionLocal() as db:

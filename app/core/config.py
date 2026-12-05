@@ -9,9 +9,9 @@ class Settings(BaseSettings):
     # BD principal del stack (cinema_booking y cinema_catalog viven en el mismo cluster Postgres)
     DATABASE_URL: str
 
-    # JWT — mismo secret que auth-service (fuente de verdad de autenticación)
-    JWT_SECRET: str
-    JWT_ALGORITHM: str = "HS256"
+    # Los tokens los firma auth-service con RS256; aquí se validan con su clave pública (app/core/tokens.py).
+    JWT_JWKS_URL: str = "http://auth-service:8005/api/v1/auth/jwks.json"
+    JWT_ISSUER: str = "cinemaplus-auth"
 
     # Kafka
     KAFKA_ENABLED: bool = False
