@@ -12,6 +12,8 @@ Java 21 y Spring Boot 4.2, con arquitectura limpia (scaffold de Bancolombia), pu
 
 **Hay otra versión en Python en la rama `python`**, con las mismas rutas, eventos, base y variables. La que opera es esta.
 
+Por qué Spring MVC con hilos virtuales y no WebFlux: [COMPARACION.md](COMPARACION.md).
+
 | Módulo | Qué contiene |
 |---|---|
 | `domain/model` | Reglas de las compras y los puertos (`gateways`). Java puro |
