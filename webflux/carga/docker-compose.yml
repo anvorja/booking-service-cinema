@@ -1,0 +1,35 @@
+# Compara versiones de booking con el mismo trabajo. Todos los secretos son falsos. Lo usa comparar.sh.
+name: booking-carga
+services:
+  postgres:
+    image: postgres:16-alpine
+    command: -c max_connections=300
+    environment: { POSTGRES_USER: ci, POSTGRES_PASSWORD: ci, POSTGRES_DB: booking }
+    healthcheck: { test: ["CMD-SHELL", "psql -U ci -d booking -c 'select 1'"], interval: 1s, retries: 30 }
+  redis:
+    image: redis:7-alpine
+  catalog:
+    image: eclipse-temurin:21-jdk-alpine
+    volumes: ["./Catalog.java:/Catalog.java:ro"]
+    command: java -Dsun.net.httpserver.nodelay=true /Catalog.java
+    environment: { DEMORA_MS: "${DEMORA_MS:-50}" }
+  booking:
+    image: ${IMAGEN:-booking-service-cinema:contract}
+    cpus: 2
+    mem_limit: 768m
+    ports: ["127.0.0.1:58004:8004"]
+    environment:
+      DATABASE_URL: postgresql://ci:ci@postgres:5432/booking
+      R2DBC_URL: r2dbc:postgresql://postgres:5432/booking
+      DB_USER: ci
+      DB_PASSWORD: ci
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: contrato-valor-falso-de-32-caracteres
+      CATALOG_SERVICE_URL: http://catalog:8006
+      KAFKA_ENABLED: "false"
+      CATALOG_AT_ONCE: "2000" # sin límite: se mide la versión, no el límite
+      SPRING_THREADS_VIRTUAL_ENABLED: "${HILOS_VIRTUALES:-true}"
+  k6:
+    image: grafana/k6:0.54.0
+    profiles: [carga]
+    volumes: ["./compra.js:/compra.js:ro"]

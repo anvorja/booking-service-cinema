@@ -1,0 +1,12 @@
+server.port: 8004
+spring:
+  main.banner-mode: "off"
+  jackson.property-naming-strategy: SNAKE_CASE
+  r2dbc:
+    url: ${R2DBC_URL}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+    pool.max-size: 10 # las mismas conexiones que la versión con hilos
+  data.redis.url: ${REDIS_URL}
+catalog-url: ${CATALOG_SERVICE_URL}
+jwt-secret: ${JWT_SECRET}

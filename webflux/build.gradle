@@ -1,0 +1,26 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '4.2.0'
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+repositories { mavenCentral() }
+
+dependencies {
+    implementation platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES)
+    implementation 'org.springframework.boot:spring-boot-starter-webflux'
+    implementation 'org.springframework.boot:spring-boot-starter-data-r2dbc'
+    implementation 'org.springframework.boot:spring-boot-starter-data-redis-reactive'
+    implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server'
+    runtimeOnly 'org.postgresql:r2dbc-postgresql'
+}
+
+// Las reglas y las respuestas son las mismas que en la versión que opera.
+sourceSets.main.java.srcDir '../domain/model/src/main/java'
+tasks.named('compileJava') {
+    source fileTree('../infrastructure/entry-points/api-rest/src/main/java') {
+        include '**/PurchaseBody.java', '**/PurchaseResponses.java'
+    }
+    options.compilerArgs << '-parameters'
+}
