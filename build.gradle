@@ -16,6 +16,9 @@ allprojects {
 dependenciesOverride {
    ensure 'com.fasterxml.jackson.core:jackson-core:2.23.0'
    ensure 'tools.jackson.core:jackson-core:3.3.0'
+   // Llegan con kafka-clients; las versiones que trae tienen vulnerabilidades altas (Trivy, 2026-12-05).
+   ensure 'at.yawk.lz4:lz4-java:1.11.4'
+   ensure 'org.xerial.snappy:snappy-java:1.1.10.9'
 }
 
 subprojects {
