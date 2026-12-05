@@ -76,6 +76,15 @@ sincronizada la copia local de `users`.
 Cada evento se guarda en la misma transacción que el cambio que anuncia (`booking_outbox`) y se publica después, con
 reintentos. Puede llegar repetido, pero no perderse. Un mensaje que no se puede procesar va a `<tema>.dlq`.
 
+**Cada evento se valida antes de procesarlo** contra el schema de su topic (`EventContracts`). Si no lo cumple, va a
+`<topic>.dlq` con el campo que falló, sin el valor recibido. Se ignoran los campos que el schema no conoce y no se
+revisa el formato de los textos, igual que en los servicios en Python. Las copias de `infrastructure/entry-points/event-consumer/src/main/resources/schemas` vienen de
+`kafka-schemas-cinema`: se actualizan allá con `python copias.py`, no a mano aquí.
+
+Los eventos que publica llevan el id de la compra como clave (`order_id`, `order_context.order_id` en
+`payment.initiated` o `purchase_id` en `ticket.validated`): los de una misma compra caen en la misma partición y
+llegan en orden. Lo prueba B17 en `contract/`.
+
 ## Cómo avanza una compra
 
 1. `POST /purchases`: se retienen las sillas en Redis y se pide el cupo (`order.created`).

@@ -16,6 +16,8 @@ import org.springframework.kafka.KafkaException;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Publica la outbox en orden y reintenta con Kafka caído. Un evento puede repetirse, nunca perderse. */
 @Component
@@ -25,6 +27,7 @@ public class OutboxPublisher implements SmartLifecycle {
     private static final int BATCH = 500;
     private static final long POLL_SECONDS = 3;
     private static final long SEND_SECONDS = 15;
+    private static final JsonMapper JSON = JsonMapper.shared();
 
     private final Outbox outbox;
     private final KafkaTemplate<String, String> kafka;
@@ -100,12 +103,27 @@ public class OutboxPublisher implements SmartLifecycle {
         final List<Future<?>> sending = new ArrayList<>();
         try {
             for (final OutboxEvent event : events) {
-                sending.add(kafka.send(event.topic(), event.payload()));
+                sending.add(kafka.send(event.topic(), keyOf(event.payload()), event.payload()));
             }
         } catch (KafkaException e) {
             log.error(NOT_PUBLISHED, e.toString());
         }
         return sending;
+    }
+
+    /**
+     * Los eventos de una compra llevan su id como clave: caen en la misma partición y Kafka los entrega en el orden en
+     * que se publicaron. Los de la cola de errores no llevan.
+     */
+    static String keyOf(String payload) {
+        final JsonNode event = JSON.readTree(payload);
+        for (final JsonNode id : List.of(event.path("order_id"), event.path("order_context").path("order_id"),
+                event.path("purchase_id"))) {
+            if (id.isNumber() || id.isString()) {
+                return id.asString();
+            }
+        }
+        return null;
     }
 
     private boolean isConfirmed(OutboxEvent event, Future<?> sending) {

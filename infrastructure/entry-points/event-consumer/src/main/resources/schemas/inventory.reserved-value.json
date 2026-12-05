@@ -1,0 +1,17 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "InventoryReserved",
+  "description": "Publicado por inventory-service cuando la reserva temporal de inventario fue tomada exitosamente. Consumido por booking-service para iniciar el pago.",
+  "type": "object",
+  "required": ["order_id", "movie_id", "quantity", "remaining", "user_id", "user_email"],
+  "properties": {
+    "order_id":   { "type": "integer", "description": "ID de la orden cuya reserva fue tomada" },
+    "movie_id":   { "type": "integer", "description": "ID de la película reservada" },
+    "quantity":   { "type": "integer", "minimum": 1, "description": "Cantidad reservada temporalmente" },
+    "remaining":  { "type": "integer", "minimum": 0, "description": "Inventario restante visible para esa película después de la reserva temporal" },
+    "user_id":     { "type": "integer", "description": "ID del usuario dueño de la orden" },
+    "user_email":  { "type": "string", "format": "email", "description": "Email del usuario dueño de la orden" },
+    "showtime_id": { "type": ["integer", "null"], "description": "ID de la función específica si la compra estaba vinculada a una. Pass-through desde order.created." }
+  },
+  "additionalProperties": false
+}

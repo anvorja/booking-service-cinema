@@ -1,0 +1,19 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PaymentFailed",
+  "description": "Publicado por payment-service cuando Wompi rechaza, anula o reporta error en el cobro de las boletas (o el monto no coincide). Consumido por booking-service para cancelar la compra pendiente y publicar la compensación inventory.release. Un enlace que vence sin pagarse no produce este evento: booking cancela solo al vencer el enlace más el margen (PAYMENT_RESULT_GRACE_SECONDS).",
+  "type": "object",
+  "required": ["order_id", "user_id", "user_email", "movie_id", "quantity", "total_amount", "failure_reason"],
+  "properties": {
+    "order_id":       { "type": "integer", "description": "ID de la orden cuyo pago falló" },
+    "user_id":        { "type": "integer", "description": "ID del usuario dueño de la orden" },
+    "user_email":     { "type": "string", "format": "email", "description": "Email del usuario dueño de la orden" },
+    "movie_id":       { "type": "integer", "description": "ID de la película asociada al pago fallido" },
+    "quantity":       { "type": "integer", "minimum": 1, "description": "Cantidad de boletas de la orden" },
+    "total_amount":   { "type": "number", "minimum": 0, "description": "Monto total que se intentó cobrar" },
+    "failure_reason": { "type": "string", "description": "Motivo del fallo o rechazo del pago" },
+    "transaction_id": { "type": ["string", "null"], "description": "ID de transacción si la pasarela alcanzó a generarlo" },
+    "payment_reference": { "type": ["string", "null"], "description": "Referencia del cobro en Wompi (cinemaplus-<uuid>)" }
+  },
+  "additionalProperties": false
+}

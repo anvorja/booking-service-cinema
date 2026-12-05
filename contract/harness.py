@@ -106,6 +106,7 @@ class Bus:
             future.result(20)
         self.producer = Producer({"bootstrap.servers": KAFKA})
         self.seen: list[tuple[str, object]] = []
+        self.keys: list[bytes | None] = []  # la clave de cada mensaje de seen, en el mismo orden
         self.consumer = Consumer({"bootstrap.servers": KAFKA, "group.id": "observador", "enable.auto.commit": False})
         self.consumer.assign([TopicPartition(t, 0, 0) for t in TOPICS])
         self.alive = True
@@ -117,19 +118,26 @@ class Bus:
             if msg is None or msg.error():
                 continue
             try:
-                self.seen.append((msg.topic(), json.loads(msg.value())))
+                payload = json.loads(msg.value())
             except ValueError:
-                self.seen.append((msg.topic(), msg.value()))
+                payload = msg.value()
+            self.keys.append(msg.key())
+            self.seen.append((msg.topic(), payload))
 
     def send(self, topic: str, payload) -> None:
         self.producer.produce(topic, payload if isinstance(payload, bytes) else json.dumps(payload).encode())
         assert self.producer.flush(20) == 0
 
+    @staticmethod
+    def _belongs(payload, order: int) -> bool:
+        return isinstance(payload, dict) and order in (
+            payload.get("order_id"), payload.get("purchase_id"), (payload.get("order_context") or {}).get("order_id"))
+
     def events(self, topic: str, order: int) -> list[dict]:
-        def belongs(p):
-            return isinstance(p, dict) and order in (
-                p.get("order_id"), p.get("purchase_id"), (p.get("order_context") or {}).get("order_id"))
-        return [p for t, p in list(self.seen) if t == topic and belongs(p)]
+        return [p for t, p in list(self.seen) if t == topic and self._belongs(p, order)]
+
+    def keys_of(self, topic: str, order: int) -> list[bytes | None]:
+        return [k for (t, p), k in zip(list(self.seen), list(self.keys)) if t == topic and self._belongs(p, order)]
 
     def wait(self, topic: str, order: int, timeout: float = 20) -> dict:
         event = until(lambda: self.events(topic, order), timeout, f"{topic} de la compra {order}")[0]

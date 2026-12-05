@@ -5,4 +5,6 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter'
     implementation 'org.springframework.kafka:spring-kafka'
     implementation 'tools.jackson.core:jackson-databind'
+    // Valida cada evento contra su JSON Schema; la 3.x ya usa Jackson 3, como Spring Boot 4.
+    implementation 'com.networknt:json-schema-validator:3.0.9'
 }
