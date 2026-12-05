@@ -26,19 +26,18 @@ public class CatalogClient implements Catalog {
     private static final int NOT_FOUND = 404;
     private static final int ATTEMPTS = 3;
     private static final long FIRST_PAUSE_MS = 500;
-    /** Consultas a la vez desde cada copia. Sin límite, un estreno satura a catalog y deja de responder a todos. */
-    private static final int AT_ONCE = 10;
     private static final long PATIENCE_SECONDS = 30;
 
     private final Http http;
     private final ServiceSettings settings;
     private final JsonMapper json;
-    private final Semaphore turns = new Semaphore(AT_ONCE, true);
+    private final Semaphore turns;
 
     public CatalogClient(Http http, ServiceSettings settings, JsonMapper json) {
         this.http = http;
         this.settings = settings;
         this.json = json;
+        this.turns = new Semaphore(settings.catalogAtOnce(), true);
     }
 
     @Override
