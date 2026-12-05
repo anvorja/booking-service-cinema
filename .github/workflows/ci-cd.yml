@@ -79,7 +79,7 @@ jobs:
         # Valores falsos: solo permiten arrancar.
         run: |
           docker run -d --name smoke --network none -e DATABASE_URL=postgresql://ci:ci@localhost:5432/ci \
-            -e JWT_SECRET=ci-valor-falso-de-al-menos-32-caracteres -e MIGRATE_ON_START=false booking-service-cinema:ci
+            -e MIGRATE_ON_START=false booking-service-cinema:ci
           for _ in $(seq 1 40); do docker exec smoke wget -qO- http://localhost:8004/health && exit 0; sleep 1; done
           docker logs smoke; exit 1
       - name: Guardar la imagen probada
