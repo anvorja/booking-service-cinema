@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 import httpx
 import jwt
 import psycopg
-from confluent_kafka import Consumer, Producer, TopicPartition
+from confluent_kafka import Consumer, ConsumerGroupState, Producer, TopicPartition
 from confluent_kafka.admin import AdminClient, NewTopic
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jsonschema import Draft7Validator
@@ -166,6 +166,19 @@ class Bus:
                       for e in Draft7Validator(json.loads(schema.read_text())).iter_errors(event)]
             assert not errors, f"{topic} no cumple su esquema: {errors}"
         return event
+
+
+def booking_consuming() -> bool:
+    """El grupo de booking ya tiene sus particiones. Tras un corte, Kafka espera a dar por muertos a los consumidores
+    que no alcanzaron a salir (unos 45 s) antes de repartirlas."""
+    admin = AdminClient({"bootstrap.servers": KAFKA})
+    try:
+        [group] = admin.describe_consumer_groups(["booking-contract"], request_timeout=10).values()
+        found = group.result(15)
+    except Exception:
+        return False
+    return found.state == ConsumerGroupState.STABLE and any(
+        member.assignment and member.assignment.topic_partitions for member in found.members)
 
 
 def bearer(who: str = "ana") -> dict:

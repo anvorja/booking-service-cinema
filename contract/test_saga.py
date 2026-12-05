@@ -2,7 +2,7 @@
 import time
 from datetime import datetime, timedelta, timezone
 
-from harness import compose, healthy, new_showtime, post_purchase, sql, status, until
+from harness import booking_consuming, compose, healthy, new_showtime, post_purchase, sql, status, until
 
 
 def test_b01_comprar_pide_la_reserva(bus, buy):
@@ -123,6 +123,7 @@ def test_b15_arrancar_sin_kafka_no_pierde_la_orden(bus, buy):
     finally:
         compose("up", "-d", "--wait", "kafka")
     bus.wait("order.created", p.id, 60)
+    until(booking_consuming, 120, "booking vuelve a leer de Kafka")
     p.reserve()
 
 
