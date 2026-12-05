@@ -24,8 +24,6 @@ public class CatalogClient implements Catalog {
     private static final Logger log = LoggerFactory.getLogger(CatalogClient.class);
     private static final int OK = 200;
     private static final int NOT_FOUND = 404;
-    private static final int ATTEMPTS = 3;
-    private static final long FIRST_PAUSE_MS = 500;
     private static final long PATIENCE_SECONDS = 30;
 
     private final Http http;
@@ -63,16 +61,22 @@ public class CatalogClient implements Catalog {
                 .collect(Collectors.toMap(seat -> seat.path("code").asString(""), seat -> seat.path("status").asString(""))));
     }
 
-    /** Reintenta solo los fallos de red. Vacío si no existe. */
+    /** Reintenta los fallos de red y los 502, 503 y 504, con espera al azar (Backoff). Vacío si no existe. */
     private Optional<JsonNode> get(String path) {
         final String url = settings.catalogUrl() + "/api/v1/movies" + path;
-        IOException failure = null;
-        for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
+        Object failure = null;
+        for (int attempt = 1; attempt <= Backoff.ATTEMPTS; attempt++) {
+            if (attempt > 1) {
+                Backoff.pause(attempt - 1);
+            }
             try {
-                return read(getInTurn(url));
+                final HttpResponse<String> response = getInTurn(url);
+                if (!Backoff.RETRY_STATUS.contains(response.statusCode())) {
+                    return read(response);
+                }
+                failure = response.statusCode();
             } catch (IOException e) {
                 failure = e;
-                pause(FIRST_PAUSE_MS << attempt);
             }
         }
         throw unavailable(url, failure);
@@ -119,13 +123,5 @@ public class CatalogClient implements Catalog {
     private static BookingException unavailable(String url, Object detail) {
         log.error("catalog-service no responde | {} | {}", url, detail);
         return new BookingException(Reason.UNAVAILABLE, "No se pudo verificar la disponibilidad de la función.");
-    }
-
-    private static void pause(long millis) {
-        try {
-            Thread.sleep(millis);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
     }
 }

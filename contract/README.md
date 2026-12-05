@@ -5,7 +5,7 @@ código del servicio: sirve igual para la versión en Java y para la de Python.
 
 | Archivo | Qué cubre |
 |---|---|
-| `test_saga.py` | B01–B16: la compra paso a paso, sillas, mensajes rotos y Kafka caído |
+| `test_saga.py` | B01–B20: la compra paso a paso, sillas, mensajes rotos, Kafka caído, clave y traza de los eventos, y reintentos a catalog |
 | `test_http.py` | Rutas que usan la web, el escáner, admin, user y catalog |
 | `test_relevo.py` | Cambiar entre Python y Java con compras a medias |
 
