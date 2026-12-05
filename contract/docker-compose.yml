@@ -46,7 +46,7 @@ services:
     extra_hosts: ["host.docker.internal:host-gateway"]
     environment:
       DATABASE_URL: postgresql://ci:ci@postgres:5432/cinema_booking
-      JWT_SECRET: contrato-valor-falso-de-32-caracteres
+      JWT_JWKS_URL: http://host.docker.internal:48080/api/v1/auth/jwks.json
       INTERNAL_SERVICE_TOKEN: interno-falso
       REDIS_URL: redis://redis:6379
       KAFKA_ENABLED: "true"

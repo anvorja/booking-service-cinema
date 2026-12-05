@@ -144,7 +144,7 @@ completa de restauración/migración de la BD:
 | Variable | Para qué sirve |
 |---|---|
 | `DATABASE_URL` | Postgres de `cinema_booking` — misma instancia Railway `mainline` que auth/catalog/user (discrepancia corregida 2026-09-18, ver `../IMPLEMENTATION-GUIDE.md` Fase 0) |
-| `JWT_SECRET` / `JWT_ALGORITHM` | Debe coincidir con `auth-service`, que es la fuente de verdad de autenticación |
+| `JWT_JWKS_URL` / `JWT_ISSUER` | Dónde auth-service publica la clave pública con que se validan los tokens (RS256) y el emisor que se exige |
 | `KAFKA_ENABLED`, `KAFKA_BOOTSTRAP_SERVERS`, `KAFKA_API_KEY`, `KAFKA_API_SECRET` | Confluent Cloud — si `KAFKA_ENABLED=false` las compras se crean pero la saga nunca corre (queda advertido en el log de arranque) |
 | `PAYMENT_SERVICE_URL` | Para reembolsos (HTTP, no Kafka) |
 | `CATALOG_SERVICE_URL` | Para validar showtimes al crear una compra |
