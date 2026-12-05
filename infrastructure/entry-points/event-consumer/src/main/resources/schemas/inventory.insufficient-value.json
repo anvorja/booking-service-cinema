@@ -1,0 +1,16 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "InventoryInsufficient",
+  "description": "Publicado por inventory-service cuando no existe inventario suficiente para la orden. Consumido por booking-service para cancelar la compra pendiente sin iniciar pago.",
+  "type": "object",
+  "required": ["order_id", "movie_id", "quantity_requested", "user_id", "user_email"],
+  "properties": {
+    "order_id":            { "type": "integer", "description": "ID de la orden rechazada por falta de inventario" },
+    "movie_id":            { "type": "integer", "description": "ID de la película solicitada" },
+    "quantity_requested":  { "type": "integer", "minimum": 1, "description": "Cantidad solicitada que no pudo reservarse" },
+    "user_id":             { "type": "integer", "description": "ID del usuario dueño de la orden" },
+    "user_email":          { "type": "string", "format": "email", "description": "Email del usuario dueño de la orden" },
+    "showtime_id":         { "type": ["integer", "null"], "description": "ID de la función específica si la orden estaba vinculada a una. Pass-through desde order.created." }
+  },
+  "additionalProperties": false
+}

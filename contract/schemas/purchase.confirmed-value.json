@@ -1,0 +1,169 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PurchaseConfirmed",
+  "description": "Publicado por booking-service cuando la compra queda confirmada sin conflicto de sillas y sus boletas ya están guardadas; no se publica si el pago se aprobó pero la compra terminó cancelada. Consumido por notification-service, que envía el correo con las boletas y el QR.",
+  "type": "object",
+  "required": [
+    "order_id",
+    "user_id",
+    "user_email",
+    "customer_name",
+    "movie_id",
+    "movie_title",
+    "quantity",
+    "total_amount",
+    "payment_last_four",
+    "purchase_created_at",
+    "tickets"
+  ],
+  "properties": {
+    "order_id": {
+      "type": "integer",
+      "description": "ID de la compra confirmada"
+    },
+    "user_id": {
+      "type": "integer",
+      "description": "ID del usuario dueño de la orden"
+    },
+    "user_email": {
+      "type": "string",
+      "format": "email",
+      "description": "Email del usuario dueño de la orden"
+    },
+    "customer_name": {
+      "type": "string",
+      "description": "Nombre del cliente para comunicaciones y auditoría"
+    },
+    "movie_id": {
+      "type": "integer",
+      "description": "ID de la película comprada"
+    },
+    "movie_title": {
+      "type": "string",
+      "description": "Título de la película comprada"
+    },
+    "movie_genre": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Género de la película si está disponible"
+    },
+    "movie_duration": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Duración en minutos si está disponible"
+    },
+    "movie_rating": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Clasificación de la película si está disponible"
+    },
+    "quantity": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Cantidad de boletas compradas"
+    },
+    "total_amount": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Monto total pagado"
+    },
+    "transaction_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "ID de transacción devuelto por la pasarela de pago"
+    },
+    "payment_last_four": {
+      "type": "string",
+      "description": "Últimos 4 dígitos si se pagó con tarjeta en Wompi; \"****\" para otros medios"
+    },
+    "purchase_created_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Timestamp ISO 8601 de creación de la compra original"
+    },
+    "show_date": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date",
+      "description": "Fecha de la función (YYYY-MM-DD)"
+    },
+    "show_time": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Hora de la función (HH:MM)"
+    },
+    "showtime_id": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "ID de la función específica (movie_showtimes) si la compra estaba vinculada a una."
+    },
+    "theater_name": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Teatro de la función"
+    },
+    "theater_location": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Ubicación del teatro"
+    },
+    "show_format": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Formato de la función (2D, 3D…)"
+    },
+    "tickets": {
+      "type": "array",
+      "description": "Boletas ya guardadas en la base de booking, con el código que lleva el QR",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "seat",
+          "status"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Código único de la boleta"
+          },
+          "seat": {
+            "type": "string",
+            "description": "Ubicación o etiqueta del asiento"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "USED",
+              "CANCELLED"
+            ],
+            "description": "Estado operacional actual de la boleta"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

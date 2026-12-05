@@ -134,3 +134,22 @@ def test_b16_cancelar_no_quita_la_silla_a_quien_la_tomo_despues(bus, buy):
     old.decline().becomes("cancelled")
     time.sleep(2)
     assert post_purchase("portero", selected_seats=["F1"], showtime_id=show).status_code == 409
+
+
+def test_b17_los_eventos_de_una_compra_llevan_su_id_como_clave(bus, buy):
+    p = buy().reserve().approve().becomes("confirmed")
+    bus.wait("purchase.confirmed", p.id)
+    for topic in ("order.created", "payment.initiated", "purchase.confirmed"):
+        assert set(bus.keys_of(topic, p.id)) == {str(p.id).encode()}, topic
+
+
+def test_b18_evento_que_no_cumple_su_schema_se_aparta_sin_tocar_la_compra(bus, buy):
+    p = buy()
+    negative = {"order_id": p.id, "movie_id": 2, "quantity": 1, "remaining": -1, "user_id": 7,
+                "user_email": "ana@example.com"}
+    bus.send("inventory.reserved", negative)
+    until(lambda: [e for t, e in bus.seen if t == "inventory.reserved.dlq" and e["original_payload"] == negative],
+          20, "mensaje en inventory.reserved.dlq")
+    assert "remaining" in [e for t, e in bus.seen if t == "inventory.reserved.dlq"][-1]["error"]
+    assert not bus.events("payment.initiated", p.id) and status(p.id) == "pending"
+

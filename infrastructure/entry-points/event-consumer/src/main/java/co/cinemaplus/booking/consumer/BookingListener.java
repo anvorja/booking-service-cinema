@@ -31,26 +31,28 @@ public class BookingListener {
     private final ConfirmPurchaseUseCase confirmPurchase;
     private final CancelPurchaseUseCase cancelPurchase;
     private final BookingEvents events;
+    private final EventContracts contracts;
     private final JsonMapper json;
 
     public BookingListener(SyncDirectoryUseCase syncDirectory, RequestPaymentUseCase requestPayment,
                            ConfirmPurchaseUseCase confirmPurchase, CancelPurchaseUseCase cancelPurchase, BookingEvents events,
-                           JsonMapper json) {
+                           EventContracts contracts, JsonMapper json) {
         this.syncDirectory = syncDirectory;
         this.requestPayment = requestPayment;
         this.confirmPurchase = confirmPurchase;
         this.cancelPurchase = cancelPurchase;
         this.events = events;
+        this.contracts = contracts;
         this.json = json;
     }
 
-    /** Un mensaje que no se puede procesar se aparta. Si falla la base o Redis, se vuelve a leer hasta que respondan. */
+    /** Un mensaje que no cumple su schema o no se puede procesar se aparta. Si falla la base o Redis, se vuelve a leer hasta que respondan. */
     @KafkaListener(id = ID, idIsGroup = false, autoStartup = "false", topics = {
         "user.registered", "user.deactivated", "user.reactivated", "movie.created", "movie.updated", "movie.deactivated",
         "inventory.reserved", "inventory.insufficient", "payment.success", "payment.failed"})
     public void on(ConsumerRecord<String, String> message) {
         try {
-            handle(message.topic(), json.readTree(message.value()));
+            handle(message.topic(), contracts.checked(message.topic(), message.value()));
         } catch (TransientDataAccessException | DataAccessResourceFailureException | TransactionException e) {
             throw e;
         } catch (RuntimeException e) {

@@ -39,4 +39,13 @@ class OutboxPublisherTest {
             publisher.stop();
         }
     }
+
+    @Test
+    void purchaseEvents_shouldUseTheirOrderAsKey() {
+        assertThat(OutboxPublisher.keyOf("{\"order_id\": 7, \"movie_id\": 1}")).isEqualTo("7");
+        assertThat(OutboxPublisher.keyOf("{\"flow\": \"wompi\", \"order_context\": {\"order_id\": 8}}")).isEqualTo("8");
+        assertThat(OutboxPublisher.keyOf("{\"ticket_code\": \"CINE-1\", \"purchase_id\": 9}")).isEqualTo("9");
+        assertThat(OutboxPublisher.keyOf("{\"original_topic\": \"payment.success\", \"original_payload\": {\"order_id\": 7}}"))
+                .isNull();
+    }
 }
