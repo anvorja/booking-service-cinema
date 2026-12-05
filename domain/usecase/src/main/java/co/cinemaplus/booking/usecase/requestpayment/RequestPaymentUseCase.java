@@ -9,6 +9,7 @@ import java.util.Optional;
 import co.cinemaplus.booking.model.purchase.Checkout;
 import co.cinemaplus.booking.model.purchase.CheckoutPolicy;
 import co.cinemaplus.booking.model.purchase.Purchase;
+import co.cinemaplus.booking.model.purchase.PurchaseStage;
 import co.cinemaplus.booking.model.purchase.PurchaseStatus;
 import co.cinemaplus.booking.model.purchase.gateways.BookingEvents;
 import co.cinemaplus.booking.model.purchase.gateways.CheckoutStore;
@@ -46,8 +47,9 @@ public class RequestPaymentUseCase {
     public void onInventoryReserved(int orderId) {
         final boolean pending = unitOfWork.execute(() -> {
             final Optional<Purchase> purchase = purchases.lock(orderId);
+            // Una compra que ya terminó (cancelada mientras inventory reservaba) no va a usar ese cupo.
             purchase.filter(found -> found.is(PurchaseStatus.CANCELLED)).ifPresent(events::inventoryReleased);
-            return purchase.filter(found -> found.is(PurchaseStatus.PENDING)).isPresent();
+            return purchase.filter(found -> found.canMoveTo(PurchaseStage.AWAITING_PAYMENT)).isPresent();
         });
         if (pending) {
             request(orderId);
@@ -81,9 +83,9 @@ public class RequestPaymentUseCase {
 
     private boolean announce(Checkout checkout, OffsetDateTime expiresAt) {
         final Optional<Purchase> pending = purchases.lock(checkout.order().orderId())
-                .filter(found -> found.is(PurchaseStatus.PENDING));
+                .filter(found -> found.canMoveTo(PurchaseStage.AWAITING_PAYMENT));
         pending.ifPresent(purchase -> {
-            purchases.update(purchase.with(PurchaseStatus.PENDING, Map.of("status", "awaiting_payment_result",
+            purchases.update(purchase.moveTo(PurchaseStage.AWAITING_PAYMENT, Map.of(
                     "payment_attempts", checkout.attempts() + 1, EXPIRES_AT, expiresAt.toString())));
             events.paymentRequested(checkout.order(), expiresAt);
         });

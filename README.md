@@ -91,6 +91,27 @@ llegan en orden. Lo prueba B17 en `contract/`.
 2. `inventory.reserved`: se pide el cobro (`payment.initiated`), con 10 minutos para pagar.
 3. `payment.success`: se emiten las boletas y se avisa (`purchase.confirmed`).
 
+Los pasos y a cuáles se puede pasar están en un solo lugar, `PurchaseStage` (dominio). Los casos de uso preguntan
+`canMoveTo` y avanzan con `Purchase.moveTo`, que rechaza un salto no permitido:
+
+```mermaid
+stateDiagram-v2
+    [*] --> AWAITING_INVENTORY: POST /purchases
+    AWAITING_INVENTORY --> AWAITING_PAYMENT: inventory.reserved
+    AWAITING_INVENTORY --> CONFIRMED: payment.success (no debería pasar; ya se cobró)
+    AWAITING_INVENTORY --> CANCELLED: sin cupo o sin respuesta
+    AWAITING_PAYMENT --> AWAITING_PAYMENT: otro intento de cobro
+    AWAITING_PAYMENT --> CONFIRMED: payment.success
+    AWAITING_PAYMENT --> CANCELLED: payment.failed o enlace vencido
+    CONFIRMED --> REFUNDED: reembolso
+    CANCELLED --> [*]
+    REFUNDED --> [*]
+```
+
+Se guarda como antes (`status` y `payment_info.status`), así que la versión en Python lee y escribe lo mismo. Los
+reintentos del cobro llevan su propio estado en Redis (`Checkout.State`), dentro de `AWAITING_INVENTORY` y
+`AWAITING_PAYMENT`.
+
 Si algo no llega, el **reconciliador** lo retoma cada `PAYMENT_RETRY_INTERVAL_SECONDS`, o cancela y libera el cupo. Si alguien
 paga una compra ya cancelada, o la silla se vendió dos veces, se le devuelve el dinero. Con `payment` caído, los reembolsos
 dejan de insistir un minuto tras 3 fallos.
