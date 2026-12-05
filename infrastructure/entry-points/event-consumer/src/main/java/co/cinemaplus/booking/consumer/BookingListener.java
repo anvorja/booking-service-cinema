@@ -12,8 +12,11 @@ import co.cinemaplus.booking.usecase.syncdirectory.SyncDirectoryUseCase;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.TransientDataAccessException;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.TransactionException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -41,13 +44,15 @@ public class BookingListener {
         this.json = json;
     }
 
-    /** Un mensaje que no se puede procesar se aparta. Si tampoco se puede guardar, se vuelve a leer. */
+    /** Un mensaje que no se puede procesar se aparta. Si falla la base o Redis, se vuelve a leer hasta que respondan. */
     @KafkaListener(id = ID, idIsGroup = false, autoStartup = "false", topics = {
         "user.registered", "user.deactivated", "user.reactivated", "movie.created", "movie.updated", "movie.deactivated",
         "inventory.reserved", "inventory.insufficient", "payment.success", "payment.failed"})
     public void on(ConsumerRecord<String, String> message) {
         try {
             handle(message.topic(), json.readTree(message.value()));
+        } catch (TransientDataAccessException | DataAccessResourceFailureException | TransactionException e) {
+            throw e;
         } catch (RuntimeException e) {
             log.error("Mensaje apartado | topic={} | {}", message.topic(), e.toString());
             events.discarded(message.topic(), message.value(), e.toString());

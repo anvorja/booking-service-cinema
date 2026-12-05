@@ -142,6 +142,10 @@ public class BuyTicketsUseCase {
                 return purchase;
             });
         } catch (RuntimeException e) {
+            // Si la conexión se cortó al guardar, pudo quedar guardada. Sin poder comprobarlo no se suelta nada: vence solo.
+            if (purchases.find(purchase.id()).isPresent()) {
+                return purchase;
+            }
             if (holdsSeats) {
                 holds.release(showtime.show().id(), cart.seats(), purchase.id());
             }

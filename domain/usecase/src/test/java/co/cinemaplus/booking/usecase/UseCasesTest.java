@@ -146,6 +146,16 @@ class UseCasesTest {
     }
 
     @Test
+    @DisplayName("Si la conexión se corta después de guardar, la compra sigue su curso")
+    void keepsASavedPurchase() {
+        world.answerLost = true;
+        final int id = buy();
+        assertEquals(Map.of("A1", id), world.held);
+        world.requestPayment.onInventoryReserved(id);
+        assertTrue(announced("payment.initiated"));
+    }
+
+    @Test
     @DisplayName("La comida debe existir en el menú")
     void quotesFood() {
         assertEquals(3, world.quote.quote(new Cart(2, 1, NO_SHOW, List.of(), Map.of("f1", 1))).size());
