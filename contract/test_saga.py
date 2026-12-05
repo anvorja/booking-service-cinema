@@ -154,6 +154,15 @@ def test_b18_evento_que_no_cumple_su_schema_se_aparta_sin_tocar_la_compra(bus, b
     assert not bus.events("payment.initiated", p.id) and status(p.id) == "pending"
 
 
+def test_b20_un_tropiezo_de_catalog_no_frena_la_compra(buy, neighbours):
+    """catalog responde 503 dos veces: booking reintenta con espera al azar y la compra sale."""
+    show = new_showtime()
+    neighbours.stumbles[show] = 2
+    p = buy(seats=["A1"], showtime=show)
+    assert status(p.id) == "pending"
+    assert neighbours.showtime_calls[show] >= 3
+
+
 def test_b19_la_traza_de_la_compra_sigue_por_http_y_kafka(bus, buy):
     """El id de la petición vuelve en X-Request-Id y sale con order.created; un evento que llega con su traza la
     continúa en lo que booking publica después."""

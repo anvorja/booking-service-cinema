@@ -60,6 +60,8 @@ class Neighbours:
 
     def __init__(self):
         self.refunds: list[int] = []
+        self.stumbles: dict[int, int] = {}  # función → cuántas consultas más responde 503
+        self.showtime_calls: dict[int, int] = {}
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -79,7 +81,12 @@ class Neighbours:
                 if parts[-1] == "seats":  # sin plantilla de sala: cualquier silla existe
                     return self.reply(404, {})
                 if parts[-2] == "showtimes" and int(parts[-1]) < 9000:
-                    starts = starts_at(int(parts[-1]))
+                    show = int(parts[-1])
+                    fake.showtime_calls[show] = fake.showtime_calls.get(show, 0) + 1
+                    if fake.stumbles.get(show, 0) > 0:
+                        fake.stumbles[show] -= 1
+                        return self.reply(503, {})
+                    starts = starts_at(show)
                     return self.reply(200, {"id": int(parts[-1]), "show_date": f"{starts:%Y-%m-%d}",
                                             "show_time": f"{starts:%H:%M}",
                                             "available_tickets": 100, "capacity": 100, "format": "2d_dubbed",

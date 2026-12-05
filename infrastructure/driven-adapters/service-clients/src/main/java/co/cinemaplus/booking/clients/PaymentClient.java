@@ -35,14 +35,19 @@ public class PaymentClient implements Refunds {
         if (circuit.isOpen()) {
             throw unavailable();
         }
-        try {
-            final HttpResponse<String> response = http.post(settings.paymentUrl() + "/internal/refunds",
-                    json.createObjectNode().put("order_id", orderId).toString(), settings.internalToken());
-            return read(response, orderId);
-        } catch (IOException e) {
-            circuit.failed();
-            log.error("payment-service no responde | order_id={} | {}", orderId, e.toString());
-            throw unavailable();
+        final String body = json.createObjectNode().put("order_id", orderId).toString();
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return read(http.post(settings.paymentUrl() + "/internal/refunds", body, settings.internalToken()), orderId);
+            } catch (IOException e) {
+                // Solo si no llegó a salir: si payment la recibió, pudo estar anulando el cobro en Wompi.
+                if (!Backoff.notSent(e) || attempt == Backoff.ATTEMPTS) {
+                    circuit.failed();
+                    log.error("payment-service no responde | order_id={} | {}", orderId, e.toString());
+                    throw unavailable();
+                }
+                Backoff.pause(attempt);
+            }
         }
     }
 
