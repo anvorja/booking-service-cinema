@@ -125,3 +125,25 @@ def test_rutas_internas(buy, path, keys):
     assert get(path).status_code == 401
     body = get(path, headers=INTERNAL).json()
     assert set(body) == keys if keys else len(body) > 0
+
+
+def test_solo_valen_los_tokens_que_firma_auth(bus):
+    """Con la clave pública del JWKS no se puede firmar uno que pase, ni sirven uno de otra clave, de otro emisor,
+    sin tipo o de refresco."""
+    import time
+
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from harness import JWT_KEY
+
+    def firmado(clave=JWT_KEY, **cambios):
+        claims = {"sub": "ana@example.com", "type": "access", "iss": "cinemaplus-auth", "exp": int(time.time()) + 600}
+        claims = {k: v for k, v in {**claims, **cambios}.items() if v is not None}
+        return {"Authorization": f"Bearer {jwt.encode(claims, clave, algorithm='RS256', headers={'kid': 'contrato'})}"}
+
+    mis_compras = API
+    assert httpx.get(mis_compras, headers=firmado(), timeout=10).status_code == 200
+    otra = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    for headers in (firmado(clave=otra), firmado(iss="otro"), firmado(type=None), firmado(type="refresh"),
+                    firmado(exp=None)):
+        assert httpx.get(mis_compras, headers=headers, timeout=10).status_code == 401

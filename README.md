@@ -104,7 +104,7 @@ Crea lo que falte al arrancar (`schema-booking.sql`). En una base que ya usó la
 
 ## Variables de entorno
 
-Todas en `.env.example`. Las esenciales: `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET` (el de auth-service),
+Todas en `.env.example`. Las esenciales: `DATABASE_URL`, `REDIS_URL`, `JWT_JWKS_URL` (la clave pública de auth-service, que firma los tokens con RS256),
 `INTERNAL_SERVICE_TOKEN` (el mismo en todos los servicios), `KAFKA_*`, `CATALOG_SERVICE_URL` y `PAYMENT_SERVICE_URL`.
 
 Con `KAFKA_ENABLED=false` las compras se crean, pero no avanzan.

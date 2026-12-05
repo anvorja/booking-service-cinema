@@ -1,10 +1,8 @@
 package co.cinemaplus.booking.api.security;
 
 import co.cinemaplus.booking.api.ApiSettings;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
-import javax.crypto.spec.SecretKeySpec;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authorization.AuthorizationDecision;
@@ -13,8 +11,9 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
-import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
 import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
@@ -43,12 +42,16 @@ public class SecurityConfig {
                 .build();
     }
 
-    /** Los emite auth-service, que comparte la clave. */
+    /**
+     * Los firma auth-service con RS256 y solo él tiene la clave privada: aquí se validan con la pública, que publica en
+     * su JWKS. Spring la guarda en memoria y la vuelve a pedir ante un kid que no conoce (una clave rotada).
+     */
     @Bean
     public JwtDecoder jwtDecoder(ApiSettings settings, AccessTokenValidator accessToken) {
-        final SecretKeySpec key = new SecretKeySpec(settings.jwtSecret().getBytes(StandardCharsets.UTF_8), "HmacSHA256");
-        final NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build();
-        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(new JwtTimestampValidator(Duration.ZERO), accessToken));
+        final NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(settings.jwksUri())
+                .jwsAlgorithm(SignatureAlgorithm.RS256).build();
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(new JwtTimestampValidator(Duration.ZERO),
+                new JwtIssuerValidator(settings.jwtIssuer()), accessToken));
         return decoder;
     }
 
