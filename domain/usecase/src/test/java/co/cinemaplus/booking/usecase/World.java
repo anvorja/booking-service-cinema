@@ -83,6 +83,7 @@ class World extends Clock implements PurchaseRepository, TicketRepository, Direc
     boolean seatUsed;
     boolean busy;
     boolean seatTakenOnIssue;
+    boolean answerLost;
     RuntimeException saveFailure;
     int repeatedCodes;
 
@@ -146,6 +147,9 @@ class World extends Clock implements PurchaseRepository, TicketRepository, Direc
         purchases.put(purchase.id(), purchase);
         if (attempt != null) {
             attempts.put(attempt, purchase.id());
+        }
+        if (answerLost) {
+            throw new IllegalStateException();
         }
     }
 
