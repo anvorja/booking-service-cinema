@@ -4,6 +4,8 @@ COPY . .
 RUN ./gradlew --no-daemon -q :app-service:bootJar
 
 FROM eclipse-temurin:21-jre-alpine
+# Parches de seguridad de Alpine (openssl, busybox) que la imagen base aún no trae.
+RUN apk upgrade --no-cache
 WORKDIR /opt/booking
 COPY --from=build /workspace/applications/app-service/build/libs/booking-service.jar app.jar
 RUN adduser -D appuser
