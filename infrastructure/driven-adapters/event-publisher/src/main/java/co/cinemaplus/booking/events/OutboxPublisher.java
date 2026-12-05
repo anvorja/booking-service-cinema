@@ -2,6 +2,7 @@ package co.cinemaplus.booking.events;
 
 import co.cinemaplus.booking.events.Outbox.OutboxEvent;
 import co.cinemaplus.booking.kafka.KafkaConnection;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
@@ -9,6 +10,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.header.internals.RecordHeaders;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.SmartLifecycle;
@@ -103,12 +106,22 @@ public class OutboxPublisher implements SmartLifecycle {
         final List<Future<?>> sending = new ArrayList<>();
         try {
             for (final OutboxEvent event : events) {
-                sending.add(kafka.send(event.topic(), keyOf(event.payload()), event.payload()));
+                sending.add(kafka.send(record(event)));
             }
         } catch (KafkaException e) {
             log.error(NOT_PUBLISHED, e.toString());
         }
         return sending;
+    }
+
+    /** Con la traza guardada como encabezados: el consumidor la continúa. */
+    static ProducerRecord<String, String> record(OutboxEvent event) {
+        final RecordHeaders headers = new RecordHeaders();
+        if (event.traceContext() != null) {
+            JSON.readTree(event.traceContext()).properties()
+                    .forEach(header -> headers.add(header.getKey(), header.getValue().asString().getBytes(StandardCharsets.UTF_8)));
+        }
+        return new ProducerRecord<>(event.topic(), null, keyOf(event.payload()), event.payload(), headers);
     }
 
     /**

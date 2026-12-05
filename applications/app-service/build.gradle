@@ -1,4 +1,4 @@
-
 dependencies {
+    // Trazas: un trace_id por petición que sigue por HTTP y Kafka (W3C traceparent) y se exporta por OTLP.
+    implementation 'org.springframework.boot:spring-boot-starter-opentelemetry'
 }
-

@@ -94,6 +94,8 @@ CREATE TABLE IF NOT EXISTS booking_outbox (
     created_at timestamptz NOT NULL DEFAULT now(),
     published_at timestamptz
 );
+-- La traza de quien generó el evento (traceparent): sale como encabezado de Kafka y el consumidor la continúa.
+ALTER TABLE booking_outbox ADD COLUMN IF NOT EXISTS trace_context json;
 
 CREATE INDEX IF NOT EXISTS ix_booking_outbox_pending ON booking_outbox (id) WHERE published_at IS NULL;
 CREATE INDEX IF NOT EXISTS ix_purchase_lines_purchase_id ON purchase_lines (purchase_id);

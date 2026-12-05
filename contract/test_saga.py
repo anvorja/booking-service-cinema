@@ -153,3 +153,15 @@ def test_b18_evento_que_no_cumple_su_schema_se_aparta_sin_tocar_la_compra(bus, b
     assert "remaining" in [e for t, e in bus.seen if t == "inventory.reserved.dlq"][-1]["error"]
     assert not bus.events("payment.initiated", p.id) and status(p.id) == "pending"
 
+
+def test_b19_la_traza_de_la_compra_sigue_por_http_y_kafka(bus, buy):
+    """El id de la petición vuelve en X-Request-Id y sale con order.created; un evento que llega con su traza la
+    continúa en lo que booking publica después."""
+    compra, inventario = "4bf92f3577b34da6a3ce929d0e0e4736", "0af7651916cd43dd8448eb211c80319c"
+    p = buy(headers={"traceparent": f"00-{compra}-00f067aa0ba902b7-01"})
+    assert p.response_headers["X-Request-Id"] == compra
+    bus.wait("order.created", p.id)
+    assert compra in bus.headers_of("order.created", p.id)[0]["traceparent"]
+
+    p.reserve(headers={"traceparent": f"00-{inventario}-b7ad6b7169203331-01"})
+    assert inventario in bus.headers_of("payment.initiated", p.id)[0]["traceparent"]

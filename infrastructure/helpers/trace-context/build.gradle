@@ -1,0 +1,5 @@
+dependencies {
+    implementation 'org.springframework:spring-context'
+    // La API de trazas (Tracer, Propagator); la implementación (OpenTelemetry) la trae app-service.
+    implementation 'io.micrometer:micrometer-tracing'
+}

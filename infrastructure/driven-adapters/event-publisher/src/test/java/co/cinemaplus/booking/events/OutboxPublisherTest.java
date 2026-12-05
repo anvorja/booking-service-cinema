@@ -7,9 +7,13 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import co.cinemaplus.booking.events.Outbox.OutboxEvent;
 import co.cinemaplus.booking.kafka.KafkaConnection;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.header.Header;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -47,5 +51,25 @@ class OutboxPublisherTest {
         assertThat(OutboxPublisher.keyOf("{\"ticket_code\": \"CINE-1\", \"purchase_id\": 9}")).isEqualTo("9");
         assertThat(OutboxPublisher.keyOf("{\"original_topic\": \"payment.success\", \"original_payload\": {\"order_id\": 7}}"))
                 .isNull();
+    }
+
+    @Test
+    void eventWithATrace_shouldCarryItAsHeaders() {
+        final String traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+        final ProducerRecord<String, String> record = OutboxPublisher.record(new OutboxEvent(1, "order.created",
+                "{\"order_id\": 7}", "{\"traceparent\": \"" + traceparent + "\"}"));
+
+        final Header header = record.headers().lastHeader("traceparent");
+        assertThat(new String(header.value(), StandardCharsets.UTF_8)).isEqualTo(traceparent);
+        assertThat(record.key()).isEqualTo("7");
+        assertThat(record.topic()).isEqualTo("order.created");
+    }
+
+    @Test
+    void eventWithoutATrace_shouldGoWithoutHeaders() {
+        final ProducerRecord<String, String> record = OutboxPublisher.record(new OutboxEvent(1, "order.created",
+                "{\"order_id\": 7}", null));
+
+        assertThat(record.headers().toArray()).isEmpty();
     }
 }

@@ -39,6 +39,8 @@ public class ConsumerConfiguration {
         final var factory = new ConcurrentKafkaListenerContainerFactory<String, String>();
         factory.setConsumerFactory(new DefaultKafkaConsumerFactory<>(config));
         factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.RECORD);
+        // Cada mensaje se procesa dentro de la traza de quien lo publicó (encabezado traceparent).
+        factory.getContainerProperties().setObservationEnabled(true);
         factory.setCommonErrorHandler(new DefaultErrorHandler(new FixedBackOff(RETRY_MS, FixedBackOff.UNLIMITED_ATTEMPTS)));
         factory.setConcurrency(WORKERS);
         return factory;
