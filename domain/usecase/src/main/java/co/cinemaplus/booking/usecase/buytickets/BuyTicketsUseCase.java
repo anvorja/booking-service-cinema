@@ -107,9 +107,8 @@ public class BuyTicketsUseCase {
         }
         final List<PriceLine> lines = quotePurchase.quote(movie, cart);
         final double total = lines.stream().mapToInt(PriceLine::total).sum();
-        final Purchase purchase = new Purchase(purchases.nextId(), buyer, movie, show, cart.quantity(), total,
-                PurchaseStatus.PENDING, Map.of("payment_method", "wompi", "status", "pending_inventory"), lines, List.of(),
-                OffsetDateTime.now(clock));
+        final Purchase purchase = Purchase.start(purchases.nextId(), buyer, movie, show, cart.quantity(), total,
+                Map.of("payment_method", "wompi"), lines, OffsetDateTime.now(clock));
         return save(purchase, cart, showtime, attempt);
     }
 

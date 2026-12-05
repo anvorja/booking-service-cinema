@@ -7,6 +7,7 @@ import co.cinemaplus.booking.model.exceptions.BookingException;
 import co.cinemaplus.booking.model.purchase.OrderContext;
 import co.cinemaplus.booking.model.purchase.PaymentApproval;
 import co.cinemaplus.booking.model.purchase.Purchase;
+import co.cinemaplus.booking.model.purchase.PurchaseStage;
 import co.cinemaplus.booking.model.purchase.PurchaseStatus;
 import co.cinemaplus.booking.model.purchase.gateways.BookingEvents;
 import co.cinemaplus.booking.model.purchase.gateways.CheckoutStore;
@@ -67,7 +68,8 @@ public class ConfirmPurchaseUseCase {
     }
 
     private Outcome confirm(Purchase purchase, PaymentApproval approval) {
-        if (!purchase.is(PurchaseStatus.PENDING)) {
+        if (!purchase.canMoveTo(PurchaseStage.CONFIRMED)) {
+            // Confirmada: el aviso llegó repetido. Cualquier otro paso: el pago llegó tarde y se devuelve.
             return purchase.is(PurchaseStatus.CONFIRMED) ? Outcome.ALREADY_DONE : Outcome.LATE;
         }
         final OrderContext order = approval.order();
@@ -76,14 +78,13 @@ public class ConfirmPurchaseUseCase {
         }
         tickets.issue(purchase, order.tickets());
         directory.changeAvailability(purchase.movie().id(), -purchase.quantity());
-        purchases.update(purchase.with(PurchaseStatus.CONFIRMED, describe(approval)));
+        purchases.update(purchase.moveTo(PurchaseStage.CONFIRMED, describe(approval)));
         events.confirmed(approval);
         return Outcome.CONFIRMED;
     }
 
     private static Map<String, Object> describe(PaymentApproval approval) {
         final Map<String, Object> payment = new LinkedHashMap<>();
-        payment.put("status", "approved");
         payment.put("transaction_id", approval.transactionId());
         payment.put("payment_reference", approval.reference());
         payment.put("payment_method_type", approval.methodType());

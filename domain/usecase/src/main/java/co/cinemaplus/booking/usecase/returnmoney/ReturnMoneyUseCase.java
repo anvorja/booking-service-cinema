@@ -53,7 +53,7 @@ public class ReturnMoneyUseCase {
 
     private void note(int orderId, Map<String, Object> changes) {
         unitOfWork.execute(() -> {
-            purchases.lock(orderId).ifPresent(purchase -> purchases.update(purchase.with(purchase.status(), changes)));
+            purchases.lock(orderId).ifPresent(purchase -> purchases.update(purchase.note(changes)));
             return orderId;
         });
     }

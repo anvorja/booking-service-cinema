@@ -19,6 +19,7 @@ import co.cinemaplus.booking.model.purchase.PricePolicy;
 import co.cinemaplus.booking.model.purchase.Product;
 import co.cinemaplus.booking.model.purchase.Purchase;
 import co.cinemaplus.booking.model.purchase.PurchaseFilter;
+import co.cinemaplus.booking.model.purchase.PurchaseStage;
 import co.cinemaplus.booking.model.purchase.PurchaseStatus;
 import co.cinemaplus.booking.model.purchase.Refund;
 import co.cinemaplus.booking.model.purchase.SeatQuery;
@@ -144,11 +145,12 @@ class ModelTest {
     }
 
     @Test
-    @DisplayName("Cambiar de estado conserva lo que ya se sabía del pago")
+    @DisplayName("Cambiar de paso conserva lo que ya se sabía del pago y anota el paso nuevo")
     void purchaseChanges() {
-        final Purchase confirmed = purchase().with(PurchaseStatus.CONFIRMED, Map.of("last_four", "4242"));
+        final Purchase confirmed = purchase().moveTo(PurchaseStage.AWAITING_PAYMENT, Map.of("payment_attempts", 1))
+                .moveTo(PurchaseStage.CONFIRMED, Map.of("last_four", "4242"));
         assertTrue(confirmed.is(PurchaseStatus.CONFIRMED));
-        assertEquals(Map.of("status", "pending_inventory", "last_four", "4242"), confirmed.payment());
+        assertEquals(Map.of("status", "approved", "payment_attempts", 1, "last_four", "4242"), confirmed.payment());
         assertEquals(1, confirmed.withDetails(List.of(new PriceLine(PriceLine.Kind.TICKET, "general", "Boleta", 1, 1)), List.of())
                 .lines().size());
     }

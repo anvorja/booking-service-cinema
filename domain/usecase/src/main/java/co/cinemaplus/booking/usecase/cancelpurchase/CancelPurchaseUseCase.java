@@ -6,7 +6,7 @@ import java.util.function.Consumer;
 
 import co.cinemaplus.booking.model.purchase.Checkout;
 import co.cinemaplus.booking.model.purchase.Purchase;
-import co.cinemaplus.booking.model.purchase.PurchaseStatus;
+import co.cinemaplus.booking.model.purchase.PurchaseStage;
 import co.cinemaplus.booking.model.purchase.gateways.BookingEvents;
 import co.cinemaplus.booking.model.purchase.gateways.CheckoutStore;
 import co.cinemaplus.booking.model.purchase.gateways.PurchaseRepository;
@@ -42,9 +42,10 @@ public class CancelPurchaseUseCase {
 
     private void cancel(int orderId, String reason, Consumer<Purchase> release) {
         final boolean cancelled = unitOfWork.execute(() -> {
-            final Optional<Purchase> pending = purchases.lock(orderId).filter(found -> found.is(PurchaseStatus.PENDING));
+            final Optional<Purchase> pending = purchases.lock(orderId)
+                    .filter(found -> found.canMoveTo(PurchaseStage.CANCELLED));
             pending.ifPresent(purchase -> {
-                purchases.update(purchase.with(PurchaseStatus.CANCELLED, Map.of("status", "failed", "failure_reason", reason)));
+                purchases.update(purchase.moveTo(PurchaseStage.CANCELLED, Map.of("failure_reason", reason)));
                 release.accept(purchase);
             });
             return pending.isPresent();

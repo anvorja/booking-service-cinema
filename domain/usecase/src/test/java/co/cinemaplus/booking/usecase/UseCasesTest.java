@@ -131,7 +131,7 @@ class UseCasesTest {
         world.cancel.cancel(first, "prueba");
         final int second = world.buy.buy(ANA, seats("A1"), "intento-1").id();
         assertNotEquals(first, second);
-        world.purchases.computeIfPresent(second, (id, purchase) -> purchase.with(PurchaseStatus.REFUNDED, Map.of()));
+        world.purchases.computeIfPresent(second, (id, purchase) -> forced(purchase, PurchaseStatus.REFUNDED));
         world.held.clear();
         assertNotEquals(second, world.buy.buy(ANA, seats("A1"), "intento-1").id());
     }
@@ -205,7 +205,7 @@ class UseCasesTest {
         assertEquals(Checkout.State.PAYMENT_RETRY, world.checkouts.get(id).state());
         world.saveFailure = null;
         world.pass(Duration.ofMinutes(1));
-        world.purchases.computeIfPresent(id, (key, purchase) -> purchase.with(PurchaseStatus.CANCELLED, Map.of()));
+        world.purchases.computeIfPresent(id, (key, purchase) -> forced(purchase, PurchaseStatus.CANCELLED));
         world.requestPayment.request(id);
         assertFalse(announced("payment.initiated"));
     }
@@ -381,7 +381,7 @@ class UseCasesTest {
         fails(Reason.CONFLICT, () -> world.validate.validate(code, DOORMAN));
         assertEquals(TicketStatus.CANCELLED, world.tickets.get(code).status());
         world.update(world.tickets.get(code), TicketStatus.ACTIVE);
-        world.purchases.computeIfPresent(id, (key, purchase) -> purchase.with(PurchaseStatus.REFUNDED, Map.of()));
+        world.purchases.computeIfPresent(id, (key, purchase) -> forced(purchase, PurchaseStatus.REFUNDED));
         fails(Reason.CONFLICT, () -> world.validate.validate(code, DOORMAN));
     }
 
@@ -435,5 +435,11 @@ class UseCasesTest {
         assertEquals("COP", sales.summary().currency());
         assertEquals(6, sales.byMovie().getFirst().netRevenue());
         assertEquals(1, sales.byPeriod(Period.WEEKLY).getFirst().purchasesCount());
+    }
+
+    /** Lo deja en ese estado como si otro proceso lo hubiera hecho, sin pasar por las reglas de la saga. */
+    private static Purchase forced(Purchase purchase, PurchaseStatus status) {
+        return new Purchase(purchase.id(), purchase.buyer(), purchase.movie(), purchase.show(), purchase.quantity(),
+                purchase.total(), status, purchase.payment(), purchase.lines(), purchase.tickets(), purchase.createdAt());
     }
 }

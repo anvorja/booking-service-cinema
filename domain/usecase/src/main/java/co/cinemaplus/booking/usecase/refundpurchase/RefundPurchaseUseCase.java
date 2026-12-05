@@ -11,7 +11,7 @@ import co.cinemaplus.booking.model.exceptions.BookingException;
 import co.cinemaplus.booking.model.exceptions.BookingException.Reason;
 import co.cinemaplus.booking.model.purchase.Buyer;
 import co.cinemaplus.booking.model.purchase.Purchase;
-import co.cinemaplus.booking.model.purchase.PurchaseStatus;
+import co.cinemaplus.booking.model.purchase.PurchaseStage;
 import co.cinemaplus.booking.model.purchase.TicketStatus;
 import co.cinemaplus.booking.model.purchase.Refund;
 import co.cinemaplus.booking.model.purchase.gateways.BookingEvents;
@@ -78,7 +78,7 @@ public class RefundPurchaseUseCase {
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("refund_status", refund.status());
         result.put("refund_detail", refund.detail());
-        final Purchase refunded = purchase.with(PurchaseStatus.REFUNDED, result);
+        final Purchase refunded = purchase.moveTo(PurchaseStage.REFUNDED, result);
         purchases.update(refunded);
         tickets.cancelAll(orderId);
         directory.changeAvailability(purchase.movie().id(), purchase.quantity());
@@ -87,7 +87,7 @@ public class RefundPurchaseUseCase {
     }
 
     private static void requireConfirmed(Purchase purchase) {
-        if (!purchase.is(PurchaseStatus.CONFIRMED)) {
+        if (!purchase.canMoveTo(PurchaseStage.REFUNDED)) {
             throw rejected("No se puede cancelar una compra con estado '%s'"
                     .formatted(purchase.status().name().toLowerCase(Locale.ROOT)));
         }
