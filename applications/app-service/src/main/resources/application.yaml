@@ -29,6 +29,7 @@ booking:
     internal-token: ${INTERNAL_SERVICE_TOKEN:}
   services:
     catalog-url: ${CATALOG_SERVICE_URL:http://catalog-service:8006}
+    catalog-at-once: ${CATALOG_AT_ONCE:10}
     payment-url: ${PAYMENT_SERVICE_URL:http://payment-service:8003}
     internal-token: ${INTERNAL_SERVICE_TOKEN:}
   kafka:

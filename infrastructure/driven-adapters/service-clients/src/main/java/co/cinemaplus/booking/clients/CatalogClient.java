@@ -10,6 +10,8 @@ import java.net.http.HttpResponse;
 import java.time.LocalDate;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,15 +26,18 @@ public class CatalogClient implements Catalog {
     private static final int NOT_FOUND = 404;
     private static final int ATTEMPTS = 3;
     private static final long FIRST_PAUSE_MS = 500;
+    private static final long PATIENCE_SECONDS = 30;
 
     private final Http http;
     private final ServiceSettings settings;
     private final JsonMapper json;
+    private final Semaphore turns;
 
     public CatalogClient(Http http, ServiceSettings settings, JsonMapper json) {
         this.http = http;
         this.settings = settings;
         this.json = json;
+        this.turns = new Semaphore(settings.catalogAtOnce(), true);
     }
 
     @Override
@@ -64,13 +69,33 @@ public class CatalogClient implements Catalog {
         IOException failure = null;
         for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
             try {
-                return read(http.get(url));
+                return read(getInTurn(url));
             } catch (IOException e) {
                 failure = e;
                 pause(FIRST_PAUSE_MS << attempt);
             }
         }
         throw unavailable(url, failure);
+    }
+
+    private HttpResponse<String> getInTurn(String url) throws IOException {
+        if (!waitForTurn()) {
+            throw unavailable(url, "demasiadas consultas en espera");
+        }
+        try {
+            return http.get(url);
+        } finally {
+            turns.release();
+        }
+    }
+
+    private boolean waitForTurn() {
+        try {
+            return turns.tryAcquire(PATIENCE_SECONDS, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
     }
 
     private Optional<JsonNode> read(HttpResponse<String> response) {
