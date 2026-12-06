@@ -10,6 +10,7 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
@@ -25,11 +26,18 @@ class CatalogClientTest {
     private final AtomicInteger calls = new AtomicInteger();
     private HttpServer server;
 
+    private volatile long delayMs;
+
     private CatalogClient catalogAnswering(Integer... codes) throws IOException {
+        return catalogAnswering(Backoff.BUDGET, codes);
+    }
+
+    private CatalogClient catalogAnswering(Duration budget, Integer... codes) throws IOException {
         answers.addAll(List.of(codes));
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
             calls.incrementAndGet();
+            pauseFor(delayMs);
             final int code = answers.isEmpty() ? 200 : answers.poll();
             final byte[] body = SHOWTIME.getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(code, body.length);
@@ -39,7 +47,15 @@ class CatalogClientTest {
         server.start();
         final ServiceSettings settings = new ServiceSettings("http://127.0.0.1:" + server.getAddress().getPort(), 10,
                 "http://payment", "interno");
-        return new CatalogClient(new Http(mock(TraceHeaders.class)), settings, JsonMapper.shared());
+        return new CatalogClient(new Http(mock(TraceHeaders.class)), settings, JsonMapper.shared(), budget);
+    }
+
+    private static void pauseFor(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     @AfterEach
@@ -68,6 +84,17 @@ class CatalogClientTest {
         final CatalogClient catalog = catalogAnswering(404);
 
         assertThat(catalog.findShowtime(1, 5)).isEmpty();
+        assertThat(calls).hasValue(1);
+    }
+
+    @Test
+    void aSlowCatalog_shouldNotKeepThePersonWaitingBeyondTheBudget() throws IOException {
+        delayMs = 3_000;
+        final CatalogClient catalog = catalogAnswering(Duration.ofSeconds(1), 503, 503, 503);
+        final long started = System.nanoTime();
+
+        assertThatThrownBy(() -> catalog.findShowtime(1, 5)).isInstanceOf(BookingException.class);
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofMillis(1_800));
         assertThat(calls).hasValue(1);
     }
 }

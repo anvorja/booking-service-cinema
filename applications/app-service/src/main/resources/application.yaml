@@ -35,6 +35,7 @@ booking:
     jwks-uri: ${JWT_JWKS_URL:http://auth-service:8005/api/v1/auth/jwks.json}
     jwt-issuer: ${JWT_ISSUER:cinemaplus-auth}
     internal-token: ${INTERNAL_SERVICE_TOKEN:}
+    cors-origins: ${CORS_ORIGINS:}
   services:
     catalog-url: ${CATALOG_SERVICE_URL:http://catalog-service:8006}
     catalog-at-once: ${CATALOG_AT_ONCE:10}

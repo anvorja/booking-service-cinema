@@ -127,6 +127,11 @@ Crea lo que falte al arrancar (`schema-booking.sql`). En una base que ya usó la
 
 Todas en `.env.example`. Las esenciales: `DATABASE_URL`, `REDIS_URL`, `JWT_JWKS_URL` (la clave pública de auth-service, que firma los tokens con RS256),
 `INTERNAL_SERVICE_TOKEN` (el mismo en todos los servicios), `KAFKA_*`, `CATALOG_SERVICE_URL` y `PAYMENT_SERVICE_URL`.
+`CORS_ORIGINS`: los orígenes del frontend que llaman directo desde el navegador, separados por coma (vacío: ninguno;
+tras Traefik la web está en el mismo origen).
+
+Hacia PostgreSQL hay límites por defecto (5 s para conectar, 15 s por consulta, 10 s para obtener una conexión del
+pool); los que traiga `DATABASE_URL` ganan.
 
 Con `KAFKA_ENABLED=false` las compras se crean, pero no avanzan.
 
@@ -145,6 +150,12 @@ Las llamadas a catalog y payment reintentan hasta 3 veces, esperando al azar ent
 (`Backoff`). A catalog, ante un fallo de red o un 502, 503 o 504. El reembolso a payment, solo si la conexión no llegó
 a abrirse: si payment lo recibió, pudo estar anulando el cobro en Wompi. Con payment caído, el circuit breaker deja de
 insistir 60 s.
+
+Toda la operación tiene un plazo de 12 s (`Backoff.BUDGET`): la espera del turno para catalog, cada intento y las
+pausas salen de él, y un intento nunca espera más de lo que queda. Quien compra no se queda esperando minutos.
+
+Si auth no entrega sus claves públicas (caído al arrancar), la petición recibe 503, no 500. Los 401 y 403 llevan el
+mismo cuerpo de error que el resto (`code` y `detail`).
 
 ## Correr en local
 
