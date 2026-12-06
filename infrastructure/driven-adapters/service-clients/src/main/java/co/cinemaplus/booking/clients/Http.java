@@ -23,18 +23,24 @@ public class Http {
     }
 
     HttpResponse<String> get(String url) throws IOException {
-        return send(HttpRequest.newBuilder(URI.create(url)).GET());
+        return get(url, ANSWER);
     }
 
-    HttpResponse<String> post(String url, String body, String internalToken) throws IOException {
+    /** {@code answer}: cuánto esperar la respuesta, como mucho 15 s; quien reintenta pasa lo que le queda de plazo. */
+    HttpResponse<String> get(String url, Duration answer) throws IOException {
+        return send(HttpRequest.newBuilder(URI.create(url)).GET(), answer);
+    }
+
+    HttpResponse<String> post(String url, String body, String internalToken, Duration answer) throws IOException {
         return send(HttpRequest.newBuilder(URI.create(url)).header("Content-Type", "application/json")
-                .header("X-Internal-Token", internalToken).POST(HttpRequest.BodyPublishers.ofString(body)));
+                .header("X-Internal-Token", internalToken).POST(HttpRequest.BodyPublishers.ofString(body)), answer);
     }
 
-    private HttpResponse<String> send(HttpRequest.Builder request) throws IOException {
+    private HttpResponse<String> send(HttpRequest.Builder request, Duration answer) throws IOException {
         trace.current().forEach(request::header);
         try {
-            return client.send(request.timeout(ANSWER).build(), HttpResponse.BodyHandlers.ofString());
+            final Duration limit = answer.compareTo(ANSWER) < 0 ? answer : ANSWER;
+            return client.send(request.timeout(limit).build(), HttpResponse.BodyHandlers.ofString());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IOException("Consulta interrumpida", e);

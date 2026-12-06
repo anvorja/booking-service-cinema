@@ -2,6 +2,7 @@ package co.cinemaplus.booking.clients;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -13,6 +14,7 @@ import java.io.IOException;
 import java.net.ConnectException;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -33,27 +35,27 @@ class PaymentClientTest {
     @Test
     void aRefundThatNeverLeft_shouldBeRetried() throws IOException {
         final HttpResponse<String> ok = refunded();
-        when(http.post(anyString(), anyString(), anyString())).thenThrow(new ConnectException("rechazada")).thenReturn(ok);
+        when(http.post(anyString(), anyString(), anyString(), any(Duration.class))).thenThrow(new ConnectException("rechazada")).thenReturn(ok);
 
         assertThat(payments.request(7).status()).isEqualTo("voided");
-        verify(http, times(2)).post(anyString(), anyString(), anyString());
+        verify(http, times(2)).post(anyString(), anyString(), anyString(), any(Duration.class));
     }
 
     @Test
     void aRefundThatPaymentReceived_shouldNotBeRepeated() throws IOException {
-        when(http.post(anyString(), anyString(), anyString())).thenThrow(new HttpTimeoutException("sin respuesta"));
+        when(http.post(anyString(), anyString(), anyString(), any(Duration.class))).thenThrow(new HttpTimeoutException("sin respuesta"));
 
         assertThatThrownBy(() -> payments.request(7)).isInstanceOf(BookingException.class);
-        verify(http, times(1)).post(anyString(), anyString(), anyString());
+        verify(http, times(1)).post(anyString(), anyString(), anyString(), any(Duration.class));
         verify(circuit).failed();
     }
 
     @Test
     void paymentDownEveryTime_shouldGiveUpAfterThreeAttempts() throws IOException {
-        when(http.post(anyString(), anyString(), anyString())).thenThrow(new ConnectException("rechazada"));
+        when(http.post(anyString(), anyString(), anyString(), any(Duration.class))).thenThrow(new ConnectException("rechazada"));
 
         assertThatThrownBy(() -> payments.request(7)).isInstanceOf(BookingException.class);
-        verify(http, times(Backoff.ATTEMPTS)).post(anyString(), anyString(), anyString());
+        verify(http, times(Backoff.ATTEMPTS)).post(anyString(), anyString(), anyString(), any(Duration.class));
         verify(circuit, times(1)).failed();
     }
 }

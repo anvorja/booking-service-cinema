@@ -7,6 +7,8 @@ import co.cinemaplus.booking.model.purchase.Showtime;
 import co.cinemaplus.booking.model.purchase.gateways.Catalog;
 import java.io.IOException;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.Map;
 import java.util.Optional;
@@ -15,6 +17,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -24,18 +27,28 @@ public class CatalogClient implements Catalog {
     private static final Logger log = LoggerFactory.getLogger(CatalogClient.class);
     private static final int OK = 200;
     private static final int NOT_FOUND = 404;
-    private static final long PATIENCE_SECONDS = 30;
+    private static final Duration PATIENCE = Duration.ofSeconds(30);
+    private static final Duration ANSWER = Duration.ofSeconds(15);
 
     private final Http http;
     private final ServiceSettings settings;
     private final JsonMapper json;
     private final Semaphore turns;
 
+    private final Duration budget;
+
+    /** Dos constructores: el otro deja a las pruebas acortar el plazo. */
+    @Autowired
     public CatalogClient(Http http, ServiceSettings settings, JsonMapper json) {
+        this(http, settings, json, Backoff.BUDGET);
+    }
+
+    CatalogClient(Http http, ServiceSettings settings, JsonMapper json, Duration budget) {
         this.http = http;
         this.settings = settings;
         this.json = json;
         this.turns = new Semaphore(settings.catalogAtOnce(), true);
+        this.budget = budget;
     }
 
     @Override
@@ -61,16 +74,20 @@ public class CatalogClient implements Catalog {
                 .collect(Collectors.toMap(seat -> seat.path("code").asString(""), seat -> seat.path("status").asString(""))));
     }
 
-    /** Reintenta los fallos de red y los 502, 503 y 504, con espera al azar (Backoff). Vacío si no existe. */
+    /**
+     * Reintenta los fallos de red y los 502, 503 y 504, con espera al azar (Backoff), sin pasar del plazo total:
+     * la espera del turno, cada intento y las pausas salen del mismo plazo. Vacío si no existe.
+     */
     private Optional<JsonNode> get(String path) {
         final String url = settings.catalogUrl() + "/api/v1/movies" + path;
-        Object failure = null;
+        final Backoff.Deadline deadline = Backoff.Deadline.after(budget);
+        Object failure = "sin tiempo para intentarlo";
         for (int attempt = 1; attempt <= Backoff.ATTEMPTS; attempt++) {
-            if (attempt > 1) {
-                Backoff.pause(attempt - 1);
+            if (attempt > 1 && !Backoff.pause(attempt - 1, deadline)) {
+                break;
             }
             try {
-                final HttpResponse<String> response = getInTurn(url);
+                final HttpResponse<String> response = getInTurn(url, deadline);
                 if (!Backoff.RETRY_STATUS.contains(response.statusCode())) {
                     return read(response);
                 }
@@ -82,20 +99,24 @@ public class CatalogClient implements Catalog {
         throw unavailable(url, failure);
     }
 
-    private HttpResponse<String> getInTurn(String url) throws IOException {
-        if (!waitForTurn()) {
+    private HttpResponse<String> getInTurn(String url, Backoff.Deadline deadline) throws IOException {
+        if (!waitForTurn(deadline)) {
             throw unavailable(url, "demasiadas consultas en espera");
         }
         try {
-            return http.get(url);
+            return http.get(url, deadline.cap(ANSWER).orElseThrow(() -> new HttpTimeoutException("sin plazo")));
         } finally {
             turns.release();
         }
     }
 
-    private boolean waitForTurn() {
+    private boolean waitForTurn(Backoff.Deadline deadline) {
+        final Optional<Duration> patience = deadline.cap(PATIENCE);
+        if (patience.isEmpty()) {
+            return false;
+        }
         try {
-            return turns.tryAcquire(PATIENCE_SECONDS, TimeUnit.SECONDS);
+            return turns.tryAcquire(patience.get().toNanos(), TimeUnit.NANOSECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return false;
