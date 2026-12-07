@@ -1,10 +1,11 @@
 package co.cinemaplus.booking.usecase.validateticket;
 
+import co.cinemaplus.booking.model.exceptions.ConflictException;
+import co.cinemaplus.booking.model.exceptions.NotAllowedException;
+import co.cinemaplus.booking.model.exceptions.NotFoundException;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 
-import co.cinemaplus.booking.model.exceptions.BookingException;
-import co.cinemaplus.booking.model.exceptions.BookingException.Reason;
 import co.cinemaplus.booking.model.purchase.Buyer;
 import co.cinemaplus.booking.model.purchase.PurchaseStatus;
 import co.cinemaplus.booking.model.purchase.Ticket;
@@ -33,7 +34,7 @@ public class ValidateTicketUseCase {
 
     public Ticket validate(String code, Buyer staff) {
         if (!staff.isStaff()) {
-            throw new BookingException(Reason.FORBIDDEN, "Solo administradores o empleados de sala pueden validar boletos.");
+            throw new NotAllowedException("Solo administradores o empleados de sala pueden validar boletos.");
         }
         final Ticket ticket = unitOfWork.execute(() -> use(code, staff));
         if (ticket.status() == TicketStatus.CANCELLED) {
@@ -57,7 +58,7 @@ public class ValidateTicketUseCase {
     }
 
     private Ticket find(String code) {
-        return tickets.find(code).orElseThrow(() -> new BookingException(Reason.NOT_FOUND, "Boleto no encontrado."));
+        return tickets.find(code).orElseThrow(() -> new NotFoundException("Boleto no encontrado."));
     }
 
     private static void check(Ticket ticket, boolean confirmed) {
@@ -77,7 +78,7 @@ public class ValidateTicketUseCase {
         return new Ticket(ticket.id(), ticket.purchaseId(), ticket.code(), ticket.seat(), status, ticket.createdAt());
     }
 
-    private static BookingException conflict(String message) {
-        return new BookingException(Reason.CONFLICT, message);
+    private static ConflictException conflict(String message) {
+        return new ConflictException(message);
     }
 }

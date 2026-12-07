@@ -1,5 +1,7 @@
 package co.cinemaplus.booking.usecase.refundpurchase;
 
+import co.cinemaplus.booking.model.exceptions.NotFoundException;
+import co.cinemaplus.booking.model.exceptions.RejectedRequestException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -7,8 +9,6 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 
-import co.cinemaplus.booking.model.exceptions.BookingException;
-import co.cinemaplus.booking.model.exceptions.BookingException.Reason;
 import co.cinemaplus.booking.model.purchase.Buyer;
 import co.cinemaplus.booking.model.purchase.Purchase;
 import co.cinemaplus.booking.model.purchase.PurchaseStage;
@@ -93,11 +93,11 @@ public class RefundPurchaseUseCase {
         }
     }
 
-    private static BookingException rejected(String message) {
-        return new BookingException(Reason.REJECTED, message);
+    private static RejectedRequestException rejected(String message) {
+        return new RejectedRequestException(message);
     }
 
-    private static BookingException notFound() {
-        return new BookingException(Reason.NOT_FOUND, "Compra no encontrada");
+    private static NotFoundException notFound() {
+        return new NotFoundException("Compra no encontrada");
     }
 }

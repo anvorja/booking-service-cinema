@@ -1,10 +1,9 @@
 package co.cinemaplus.booking.model.purchase;
 
+import co.cinemaplus.booking.model.exceptions.InvalidRequestException;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
-import co.cinemaplus.booking.model.exceptions.BookingException;
-import co.cinemaplus.booking.model.exceptions.BookingException.Reason;
 
 /** Lo que la persona quiere comprar: sillas y productos (código y cantidad), nunca montos. */
 public record Cart(int movieId, int quantity, Show show, List<String> seats, Map<String, Integer> food) {
@@ -28,7 +27,7 @@ public record Cart(int movieId, int quantity, Show show, List<String> seats, Map
 
     private static void require(boolean condition, String message) {
         if (!condition) {
-            throw new BookingException(Reason.MALFORMED, message);
+            throw new InvalidRequestException(message);
         }
     }
 }

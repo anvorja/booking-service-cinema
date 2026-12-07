@@ -1,10 +1,10 @@
 package co.cinemaplus.booking.usecase.findpurchases;
 
+import co.cinemaplus.booking.model.exceptions.NotAuthenticatedException;
+import co.cinemaplus.booking.model.exceptions.NotFoundException;
 import java.util.List;
 import java.util.Optional;
 
-import co.cinemaplus.booking.model.exceptions.BookingException;
-import co.cinemaplus.booking.model.exceptions.BookingException.Reason;
 import co.cinemaplus.booking.model.purchase.Buyer;
 import co.cinemaplus.booking.model.purchase.Purchase;
 import co.cinemaplus.booking.model.purchase.PurchaseFilter;
@@ -27,13 +27,13 @@ public class FindPurchasesUseCase {
 
     public Buyer buyer(String email) {
         return directory.findBuyer(email)
-                .orElseThrow(() -> new BookingException(Reason.UNAUTHORIZED, "Could not validate credentials"));
+                .orElseThrow(() -> new NotAuthenticatedException("Could not validate credentials"));
     }
 
     /** Cada quien ve solo lo suyo. */
     public Purchase one(int id, Buyer buyer) {
         return purchases.find(id).filter(purchase -> purchase.buyer().id() == buyer.id())
-                .orElseThrow(() -> new BookingException(Reason.NOT_FOUND, "Compra no encontrada"));
+                .orElseThrow(() -> new NotFoundException("Compra no encontrada"));
     }
 
     public List<Purchase> search(PurchaseFilter filter) {

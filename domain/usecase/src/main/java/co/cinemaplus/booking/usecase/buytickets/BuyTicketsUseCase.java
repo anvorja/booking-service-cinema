@@ -1,5 +1,8 @@
 package co.cinemaplus.booking.usecase.buytickets;
 
+import co.cinemaplus.booking.model.exceptions.NotFoundException;
+import co.cinemaplus.booking.model.exceptions.RejectedRequestException;
+import co.cinemaplus.booking.model.exceptions.ServiceUnavailableException;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
@@ -10,8 +13,6 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
-import co.cinemaplus.booking.model.exceptions.BookingException;
-import co.cinemaplus.booking.model.exceptions.BookingException.Reason;
 import co.cinemaplus.booking.model.purchase.Buyer;
 import co.cinemaplus.booking.model.purchase.Cart;
 import co.cinemaplus.booking.model.purchase.Checkout;
@@ -95,15 +96,14 @@ public class BuyTicketsUseCase {
 
     private Purchase create(Buyer buyer, Cart cart, String attempt) {
         if (!holds.isAvailable()) {
-            throw new BookingException(Reason.UNAVAILABLE,
-                    "No podemos procesar compras en este momento. Intenta de nuevo en unos minutos.");
+            throw new ServiceUnavailableException("No podemos procesar compras en este momento. Intenta de nuevo en unos minutos.");
         }
         final Movie movie = quotePurchase.movie(cart.movieId());
         final Showtime showtime = findShowtime(cart);
         final Show show = showtime == null ? cart.show() : showtime.show();
         checkAvailability(cart, showtime == null ? movie.availableTickets() : showtime.availableTickets());
         if (show.startsBefore(OffsetDateTime.now(clock))) {
-            throw new BookingException(Reason.REJECTED, "Esta función ya empezó. Elige otra.");
+            throw new RejectedRequestException("Esta función ya empezó. Elige otra.");
         }
         final List<PriceLine> lines = quotePurchase.quote(movie, cart);
         final double total = lines.stream().mapToInt(PriceLine::total).sum();
@@ -119,12 +119,12 @@ public class BuyTicketsUseCase {
             id = catalog.findShowtimeId(cart.movieId(), show.date(), show.time()).orElse(null);
         }
         return id == null ? null : catalog.findShowtime(cart.movieId(), id).orElseThrow(
-                () -> new BookingException(Reason.NOT_FOUND, "La función seleccionada no existe o no está disponible."));
+                () -> new NotFoundException("La función seleccionada no existe o no está disponible."));
     }
 
     private static void checkAvailability(Cart cart, int available) {
         if (available < cart.quantity()) {
-            throw new BookingException(Reason.REJECTED, "Solo quedan %d boletos disponibles.".formatted(available));
+            throw new RejectedRequestException("Solo quedan %d boletos disponibles.".formatted(available));
         }
     }
 

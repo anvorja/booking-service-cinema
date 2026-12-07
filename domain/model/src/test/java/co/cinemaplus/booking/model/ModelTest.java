@@ -6,8 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import co.cinemaplus.booking.model.exceptions.BookingException.Reason;
-import co.cinemaplus.booking.model.exceptions.BookingException;
+import co.cinemaplus.booking.model.exceptions.DomainException;
+import co.cinemaplus.booking.model.exceptions.InvalidRequestException;
 import co.cinemaplus.booking.model.purchase.Buyer;
 import co.cinemaplus.booking.model.purchase.Cart;
 import co.cinemaplus.booking.model.purchase.Checkout;
@@ -90,7 +90,7 @@ class ModelTest {
                 () -> cart(1, null, List.of(), Map.of("f1", 0)),
                 () -> cart(1, null, List.of(), Map.of("f1", 21)),
                 () -> cart(1, null, List.of(), tooManyProducts()));
-        invalid.forEach(cart -> assertEquals(Reason.MALFORMED, assertThrows(BookingException.class, cart::run).getReason()));
+        invalid.forEach(cart -> assertEquals(InvalidRequestException.CODE, assertThrows(DomainException.class, cart::run).getCode()));
         assertDoesNotThrow(() -> new Cart(2, 1, SHOW, List.of("A1"), Map.of("f1", 1)));
     }
 

@@ -1,6 +1,6 @@
 package co.cinemaplus.booking.scheduler;
 
-import co.cinemaplus.booking.model.exceptions.BookingException;
+import co.cinemaplus.booking.model.exceptions.OperationInProgressException;
 import co.cinemaplus.booking.usecase.reconcilepurchases.ReconcilePurchasesUseCase;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
@@ -24,7 +24,7 @@ public class ReconciliationJob {
     public void run() {
         try {
             reconcilePurchases.reconcile();
-        } catch (BookingException e) {
+        } catch (OperationInProgressException e) {
             log.debug("Otra copia ya lo está haciendo");
         } catch (RuntimeException e) {
             log.warn("Reconciliación de compras interrumpida, se reintenta: {}", e.toString());

@@ -1,10 +1,10 @@
 package co.cinemaplus.booking.usecase.holdseats;
 
+import co.cinemaplus.booking.model.exceptions.ConflictException;
+import co.cinemaplus.booking.model.exceptions.RejectedRequestException;
 import java.util.ArrayList;
 import java.util.List;
 
-import co.cinemaplus.booking.model.exceptions.BookingException;
-import co.cinemaplus.booking.model.exceptions.BookingException.Reason;
 import co.cinemaplus.booking.model.purchase.Cart;
 import co.cinemaplus.booking.model.purchase.gateways.Catalog;
 import co.cinemaplus.booking.model.purchase.gateways.SeatHolds;
@@ -49,14 +49,14 @@ public class HoldSeatsUseCase {
 
     private static void check(String seat, String state) {
         if (state == null) {
-            throw new BookingException(Reason.REJECTED, "El asiento %s no existe en esta sala.".formatted(seat));
+            throw new RejectedRequestException("El asiento %s no existe en esta sala.".formatted(seat));
         }
         if (!AVAILABLE.equals(state)) {
             throw conflict("El asiento %s no está disponible (estado: %s). Selecciona otro.".formatted(seat, state));
         }
     }
 
-    private static BookingException conflict(String message) {
-        return new BookingException(Reason.CONFLICT, message);
+    private static ConflictException conflict(String message) {
+        return new ConflictException(message);
     }
 }

@@ -3,7 +3,7 @@ package co.cinemaplus.booking.usecase.confirmpurchase;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import co.cinemaplus.booking.model.exceptions.BookingException;
+import co.cinemaplus.booking.model.exceptions.SeatTakenException;
 import co.cinemaplus.booking.model.purchase.OrderContext;
 import co.cinemaplus.booking.model.purchase.PaymentApproval;
 import co.cinemaplus.booking.model.purchase.Purchase;
@@ -62,7 +62,7 @@ public class ConfirmPurchaseUseCase {
         try {
             return unitOfWork.execute(() -> purchases.lock(approval.order().orderId())
                     .map(purchase -> confirm(purchase, approval)).orElse(Outcome.ALREADY_DONE));
-        } catch (BookingException e) {
+        } catch (SeatTakenException e) {
             return Outcome.SEAT_SOLD; // otra compra emitió la misma silla mientras tanto
         }
     }
