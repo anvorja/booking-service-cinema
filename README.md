@@ -157,15 +157,30 @@ pausas salen de él, y un intento nunca espera más de lo que queda. Quien compr
 Si auth no entrega sus claves públicas (caído al arrancar), la petición recibe 503, no 500. Los 401 y 403 llevan el
 mismo cuerpo de error que el resto (`code` y `detail`).
 
+Los errores siguen el mismo modelo que payment: cada caso es una subclase de `DomainException` con su `CODE` en
+`domain/model/.../exceptions`, y solo `ErrorHandler` decide el código HTTP. Los códigos son contrato y no cambian:
+
+| `code` | HTTP | Cuándo |
+|---|---|---|
+| `MALFORMED` | 422 | Datos mal formados |
+| `REJECTED` | 400 | Las reglas no lo permiten (función empezada, silla inexistente…) |
+| `UNAUTHORIZED` / `FORBIDDEN` | 401 / 403 | Sin sesión / sin permiso |
+| `NOT_FOUND` | 404 | No existe o no es de quien lo pide |
+| `CONFLICT` | 409 | Otra operación llegó primero (silla vendida, operación en curso) |
+| `REFUND_FAILED` | 502 | payment respondió y no hizo el reembolso |
+| `UNAVAILABLE` | 503 | Otro servicio no responde |
+
 ## Correr en local
 
 ```bash
-./gradlew build                        # compilar y probar
+./gradlew build                        # compilar y probar (necesita Docker: Testcontainers)
 cd ../infra-cinema                     # con el resto de los servicios
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build booking-service
 ```
 
-Las pruebas de la saga completa están en [`contract/`](contract/README.md).
+Los adaptadores de PostgreSQL y Redis se prueban contra contenedores reales (Testcontainers): que una silla no se
+venda dos veces, que el bloqueo de fila haga esperar al segundo, que dos réplicas creen el esquema a la vez, y la
+retención de sillas y los bloqueos en Redis. Las pruebas de la saga completa están en [`contract/`](contract/README.md).
 
 ## Flujo de trabajo: Gitflow
 

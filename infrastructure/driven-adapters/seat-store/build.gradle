@@ -2,4 +2,6 @@ dependencies {
     implementation project(':model')
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
     implementation 'tools.jackson.core:jackson-databind'
+    // Pruebas contra un Redis de verdad (Docker). Versión del BOM de Spring Boot.
+    testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
 }
