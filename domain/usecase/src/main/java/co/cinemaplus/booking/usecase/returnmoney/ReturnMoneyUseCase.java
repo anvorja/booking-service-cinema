@@ -1,9 +1,9 @@
 package co.cinemaplus.booking.usecase.returnmoney;
 
+import co.cinemaplus.booking.model.exceptions.DomainException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import co.cinemaplus.booking.model.exceptions.BookingException;
 import co.cinemaplus.booking.model.purchase.Refund;
 import co.cinemaplus.booking.model.purchase.gateways.PurchaseRepository;
 import co.cinemaplus.booking.model.purchase.gateways.Refunds;
@@ -40,7 +40,7 @@ public class ReturnMoneyUseCase {
         final Refund refund;
         try {
             refund = refunds.request(orderId);
-        } catch (BookingException e) {
+        } catch (DomainException e) {
             return false;
         }
         final Map<String, Object> result = new LinkedHashMap<>();

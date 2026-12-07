@@ -4,8 +4,7 @@ import co.cinemaplus.booking.api.PurchaseResponses.AdminPurchaseView;
 import co.cinemaplus.booking.api.PurchaseResponses.MovieSalesView;
 import co.cinemaplus.booking.api.PurchaseResponses.SalesView;
 import co.cinemaplus.booking.api.PurchaseResponses.UserPurchaseView;
-import co.cinemaplus.booking.model.exceptions.BookingException;
-import co.cinemaplus.booking.model.exceptions.BookingException.Reason;
+import co.cinemaplus.booking.model.exceptions.InvalidRequestException;
 import co.cinemaplus.booking.model.purchase.Purchase;
 import co.cinemaplus.booking.model.purchase.PurchaseFilter;
 import co.cinemaplus.booking.model.purchase.PurchaseStatus;
@@ -84,7 +83,7 @@ public class InternalController {
         try {
             return Enum.valueOf(type, value.toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
-            throw new BookingException(Reason.MALFORMED, "Valor inválido: " + value);
+            throw new InvalidRequestException("Valor inválido: " + value);
         }
     }
 

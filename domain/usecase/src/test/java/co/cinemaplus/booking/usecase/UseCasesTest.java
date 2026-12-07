@@ -9,8 +9,13 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import co.cinemaplus.booking.model.exceptions.BookingException;
-import co.cinemaplus.booking.model.exceptions.BookingException.Reason;
+import co.cinemaplus.booking.model.exceptions.ConflictException;
+import co.cinemaplus.booking.model.exceptions.DomainException;
+import co.cinemaplus.booking.model.exceptions.NotAllowedException;
+import co.cinemaplus.booking.model.exceptions.NotAuthenticatedException;
+import co.cinemaplus.booking.model.exceptions.NotFoundException;
+import co.cinemaplus.booking.model.exceptions.RejectedRequestException;
+import co.cinemaplus.booking.model.exceptions.ServiceUnavailableException;
 import co.cinemaplus.booking.model.purchase.Cart;
 import co.cinemaplus.booking.model.purchase.Checkout;
 import co.cinemaplus.booking.model.purchase.MovieChange;
@@ -59,8 +64,8 @@ class UseCasesTest {
         return id;
     }
 
-    private static void fails(Reason reason, Runnable action) {
-        assertEquals(reason, assertThrows(BookingException.class, action::run).getReason());
+    private static void fails(String code, Runnable action) {
+        assertEquals(code, assertThrows(DomainException.class, action::run).getCode());
     }
 
     private boolean announced(String event) {
@@ -93,34 +98,34 @@ class UseCasesTest {
     @Test
     @DisplayName("No se vende sin cupo, sin función, sin Redis ni cuando ya empezó")
     void rejectsImpossiblePurchases() {
-        fails(Reason.NOT_FOUND, () -> world.buy.buy(ANA, new Cart(99, 1, NO_SHOW, List.of(), Map.of()), null));
+        fails(NotFoundException.CODE, () -> world.buy.buy(ANA, new Cart(99, 1, NO_SHOW, List.of(), Map.of()), null));
         world.showtime = new Showtime(TONIGHT, 0, null, null, null);
-        fails(Reason.REJECTED, this::buy);
+        fails(RejectedRequestException.CODE, this::buy);
         world.showtime = new Showtime(TONIGHT, 50, null, null, null);
         world.pass(Duration.ofHours(9));
-        fails(Reason.REJECTED, this::buy);
+        fails(RejectedRequestException.CODE, this::buy);
         world.showtime = null;
-        fails(Reason.NOT_FOUND, this::buy);
+        fails(NotFoundException.CODE, this::buy);
         world.memoryUp = false;
-        fails(Reason.UNAVAILABLE, this::buy);
+        fails(ServiceUnavailableException.CODE, this::buy);
     }
 
     @Test
     @DisplayName("Una silla vendida, retenida, dañada o inexistente se rechaza y no deja otras retenidas")
     void rejectsTakenSeats() {
         world.held.put("A2", 999);
-        fails(Reason.CONFLICT, () -> world.buy.buy(ANA, seats("A1", "A2"), null));
+        fails(ConflictException.CODE, () -> world.buy.buy(ANA, seats("A1", "A2"), null));
         assertEquals(Map.of("A2", 999), world.held);
-        fails(Reason.CONFLICT, () -> world.buy.buy(ANA, seats("B9"), null));
-        fails(Reason.REJECTED, () -> world.buy.buy(ANA, seats("Z1"), null));
+        fails(ConflictException.CODE, () -> world.buy.buy(ANA, seats("B9"), null));
+        fails(RejectedRequestException.CODE, () -> world.buy.buy(ANA, seats("Z1"), null));
         world.held.clear();
         paid();
-        fails(Reason.CONFLICT, this::buy);
+        fails(ConflictException.CODE, this::buy);
         world.room = null;
         final int two = world.buy.buy(ANA, seats("C1", "C2"), null).id();
         world.requestPayment.request(two);
         world.confirm.confirm(world.approval(two));
-        fails(Reason.CONFLICT, () -> world.buy.buy(ANA, seats("C1", "C2"), null));
+        fails(ConflictException.CODE, () -> world.buy.buy(ANA, seats("C1", "C2"), null));
     }
 
     @Test
@@ -159,7 +164,7 @@ class UseCasesTest {
     @DisplayName("La comida debe existir en el menú")
     void quotesFood() {
         assertEquals(3, world.quote.quote(new Cart(2, 1, NO_SHOW, List.of(), Map.of("f1", 1))).size());
-        fails(Reason.REJECTED, () -> world.quote.quote(new Cart(2, 1, NO_SHOW, List.of(), Map.of("nada", 1))));
+        fails(RejectedRequestException.CODE, () -> world.quote.quote(new Cart(2, 1, NO_SHOW, List.of(), Map.of("nada", 1))));
         assertEquals(1, world.quote.menu().size());
         assertEquals(4_800, world.quote.prices().serviceFee());
     }
@@ -275,11 +280,11 @@ class UseCasesTest {
     @DisplayName("Se reembolsa hasta media hora antes, y solo a su dueño")
     void refunds() {
         final int id = paid();
-        fails(Reason.NOT_FOUND, () -> world.refundPurchase.refund(id, DOORMAN));
+        fails(NotFoundException.CODE, () -> world.refundPurchase.refund(id, DOORMAN));
         assertEquals(PurchaseStatus.REFUNDED, world.refundPurchase.refund(id, ANA).status());
         assertTrue(announced("order.refunded"));
-        fails(Reason.REJECTED, () -> world.refundPurchase.refund(id, ANA));
-        fails(Reason.NOT_FOUND, () -> world.refundPurchase.refund(99, ANA));
+        fails(RejectedRequestException.CODE, () -> world.refundPurchase.refund(id, ANA));
+        fails(NotFoundException.CODE, () -> world.refundPurchase.refund(99, ANA));
     }
 
     @Test
@@ -287,14 +292,14 @@ class UseCasesTest {
     void doesNotRefund() {
         final int id = paid();
         world.pass(Duration.ofMinutes(8 * 60 + 40));
-        fails(Reason.REJECTED, () -> world.refundPurchase.refund(id, ANA));
+        fails(RejectedRequestException.CODE, () -> world.refundPurchase.refund(id, ANA));
         world.pass(Duration.ofHours(1));
-        fails(Reason.REJECTED, () -> world.refundPurchase.refund(id, ANA));
+        fails(RejectedRequestException.CODE, () -> world.refundPurchase.refund(id, ANA));
         world.pass(Duration.ofHours(-9));
         world.tickets.values().stream().toList().forEach(ticket -> world.update(ticket, TicketStatus.USED));
-        fails(Reason.REJECTED, () -> world.refundPurchase.refund(id, ANA));
+        fails(RejectedRequestException.CODE, () -> world.refundPurchase.refund(id, ANA));
         world.busy = true;
-        fails(Reason.CONFLICT, () -> world.refundPurchase.refund(id, ANA));
+        fails(ConflictException.CODE, () -> world.refundPurchase.refund(id, ANA));
     }
 
     // ── Reconciliar ──
@@ -370,19 +375,19 @@ class UseCasesTest {
     void validatesTickets() {
         final int id = paid();
         final String code = world.tickets.keySet().iterator().next();
-        fails(Reason.FORBIDDEN, () -> world.validate.validate(code, ANA));
-        fails(Reason.NOT_FOUND, () -> world.validate.validate("NADA", DOORMAN));
+        fails(NotAllowedException.CODE, () -> world.validate.validate(code, ANA));
+        fails(NotFoundException.CODE, () -> world.validate.validate("NADA", DOORMAN));
         assertEquals(TicketStatus.USED, world.validate.validate(code, DOORMAN).status());
-        fails(Reason.CONFLICT, () -> world.validate.validate(code, DOORMAN));
+        fails(ConflictException.CODE, () -> world.validate.validate(code, DOORMAN));
         world.update(world.tickets.get(code), TicketStatus.CANCELLED);
-        fails(Reason.CONFLICT, () -> world.validate.validate(code, DOORMAN));
+        fails(ConflictException.CODE, () -> world.validate.validate(code, DOORMAN));
         world.update(world.tickets.get(code), TicketStatus.ACTIVE);
         world.seatUsed = true;
-        fails(Reason.CONFLICT, () -> world.validate.validate(code, DOORMAN));
+        fails(ConflictException.CODE, () -> world.validate.validate(code, DOORMAN));
         assertEquals(TicketStatus.CANCELLED, world.tickets.get(code).status());
         world.update(world.tickets.get(code), TicketStatus.ACTIVE);
         world.purchases.computeIfPresent(id, (key, purchase) -> forced(purchase, PurchaseStatus.REFUNDED));
-        fails(Reason.CONFLICT, () -> world.validate.validate(code, DOORMAN));
+        fails(ConflictException.CODE, () -> world.validate.validate(code, DOORMAN));
     }
 
     // ── Consultas y copias locales ──
@@ -393,9 +398,9 @@ class UseCasesTest {
         final FindPurchasesUseCase find = new FindPurchasesUseCase(world, world, world);
         final int id = paid();
         assertEquals(id, find.one(id, ANA).id());
-        fails(Reason.NOT_FOUND, () -> find.one(id, DOORMAN));
+        fails(NotFoundException.CODE, () -> find.one(id, DOORMAN));
         assertEquals(ANA, find.buyer(ANA.email()));
-        fails(Reason.UNAUTHORIZED, () -> find.buyer("nadie@example.com"));
+        fails(NotAuthenticatedException.CODE, () -> find.buyer("nadie@example.com"));
         assertTrue(find.anyBuyer("nadie@example.com").isEmpty() && find.hasSeen(ANA, 2));
         assertEquals(1, find.search(null).size());
         assertEquals(List.of("A1"), find.occupiedSeats(new SeatQuery(5, null, NO_SHOW)));

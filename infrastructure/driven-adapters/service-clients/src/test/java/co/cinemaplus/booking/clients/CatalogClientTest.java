@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
-import co.cinemaplus.booking.model.exceptions.BookingException;
+import co.cinemaplus.booking.model.exceptions.DomainException;
 import co.cinemaplus.booking.tracing.TraceHeaders;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -75,7 +75,7 @@ class CatalogClientTest {
     void catalogStillFailing_shouldBeUnavailableAfterThreeAttempts() throws IOException {
         final CatalogClient catalog = catalogAnswering(503, 503, 503);
 
-        assertThatThrownBy(() -> catalog.findShowtime(1, 5)).isInstanceOf(BookingException.class);
+        assertThatThrownBy(() -> catalog.findShowtime(1, 5)).isInstanceOf(DomainException.class);
         assertThat(calls).hasValue(Backoff.ATTEMPTS);
     }
 
@@ -93,7 +93,7 @@ class CatalogClientTest {
         final CatalogClient catalog = catalogAnswering(Duration.ofSeconds(1), 503, 503, 503);
         final long started = System.nanoTime();
 
-        assertThatThrownBy(() -> catalog.findShowtime(1, 5)).isInstanceOf(BookingException.class);
+        assertThatThrownBy(() -> catalog.findShowtime(1, 5)).isInstanceOf(DomainException.class);
         assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofMillis(1_800));
         assertThat(calls).hasValue(1);
     }

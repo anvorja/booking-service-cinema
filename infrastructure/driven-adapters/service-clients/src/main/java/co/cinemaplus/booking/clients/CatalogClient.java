@@ -1,7 +1,7 @@
 package co.cinemaplus.booking.clients;
 
-import co.cinemaplus.booking.model.exceptions.BookingException;
-import co.cinemaplus.booking.model.exceptions.BookingException.Reason;
+import co.cinemaplus.booking.model.exceptions.DomainException;
+import co.cinemaplus.booking.model.exceptions.ServiceUnavailableException;
 import co.cinemaplus.booking.model.purchase.Show;
 import co.cinemaplus.booking.model.purchase.Showtime;
 import co.cinemaplus.booking.model.purchase.gateways.Catalog;
@@ -62,7 +62,7 @@ public class CatalogClient implements Catalog {
             return get("/%d/showtimes?start_date=%s&end_date=%s".formatted(movieId, date, date)).stream()
                     .flatMap(JsonNode::valueStream).filter(show -> time.equals(show.path("show_time").asString("")))
                     .map(show -> show.path("id").asInt()).findFirst();
-        } catch (BookingException e) {
+        } catch (DomainException e) {
             return Optional.empty();
         }
     }
@@ -141,8 +141,8 @@ public class CatalogClient implements Catalog {
                 show.path("format").asString(null));
     }
 
-    private static BookingException unavailable(String url, Object detail) {
+    private static DomainException unavailable(String url, Object detail) {
         log.error("catalog-service no responde | {} | {}", url, detail);
-        return new BookingException(Reason.UNAVAILABLE, "No se pudo verificar la disponibilidad de la función.");
+        return new ServiceUnavailableException("No se pudo verificar la disponibilidad de la función.");
     }
 }

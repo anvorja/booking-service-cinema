@@ -9,7 +9,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import co.cinemaplus.booking.model.exceptions.BookingException;
+import co.cinemaplus.booking.model.exceptions.DomainException;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.net.http.HttpResponse;
@@ -45,7 +45,7 @@ class PaymentClientTest {
     void aRefundThatPaymentReceived_shouldNotBeRepeated() throws IOException {
         when(http.post(anyString(), anyString(), anyString(), any(Duration.class))).thenThrow(new HttpTimeoutException("sin respuesta"));
 
-        assertThatThrownBy(() -> payments.request(7)).isInstanceOf(BookingException.class);
+        assertThatThrownBy(() -> payments.request(7)).isInstanceOf(DomainException.class);
         verify(http, times(1)).post(anyString(), anyString(), anyString(), any(Duration.class));
         verify(circuit).failed();
     }
@@ -54,7 +54,7 @@ class PaymentClientTest {
     void paymentDownEveryTime_shouldGiveUpAfterThreeAttempts() throws IOException {
         when(http.post(anyString(), anyString(), anyString(), any(Duration.class))).thenThrow(new ConnectException("rechazada"));
 
-        assertThatThrownBy(() -> payments.request(7)).isInstanceOf(BookingException.class);
+        assertThatThrownBy(() -> payments.request(7)).isInstanceOf(DomainException.class);
         verify(http, times(Backoff.ATTEMPTS)).post(anyString(), anyString(), anyString(), any(Duration.class));
         verify(circuit, times(1)).failed();
     }

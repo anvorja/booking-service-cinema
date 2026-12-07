@@ -1,7 +1,6 @@
 package co.cinemaplus.booking.store;
 
-import co.cinemaplus.booking.model.exceptions.BookingException;
-import co.cinemaplus.booking.model.exceptions.BookingException.Reason;
+import co.cinemaplus.booking.model.exceptions.SeatTakenException;
 import co.cinemaplus.booking.model.purchase.Purchase;
 import co.cinemaplus.booking.model.purchase.SeatQuery;
 import co.cinemaplus.booking.model.purchase.Show;
@@ -44,7 +43,7 @@ public class JdbcTicketRepository implements TicketRepository {
                     VALUES (?, ?, ?, ?, 'ACTIVE')
                     """).params(purchase.id(), slip.code(), slip.seat(), purchase.show().id()).update());
         } catch (DuplicateKeyException e) {
-            throw new BookingException(Reason.CONFLICT, "Una de las sillas ya fue vendida.");
+            throw new SeatTakenException();
         }
     }
 

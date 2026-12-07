@@ -1,7 +1,8 @@
 package co.cinemaplus.booking.clients;
 
-import co.cinemaplus.booking.model.exceptions.BookingException;
-import co.cinemaplus.booking.model.exceptions.BookingException.Reason;
+import co.cinemaplus.booking.model.exceptions.DomainException;
+import co.cinemaplus.booking.model.exceptions.RefundFailedException;
+import co.cinemaplus.booking.model.exceptions.ServiceUnavailableException;
 import co.cinemaplus.booking.model.purchase.Refund;
 import co.cinemaplus.booking.model.purchase.gateways.Refunds;
 import java.io.IOException;
@@ -71,15 +72,14 @@ public class PaymentClient implements Refunds {
                 circuit.failed();
             }
             log.error("Reembolso rechazado | order_id={} | {}", orderId, response.statusCode());
-            throw new BookingException(Reason.REFUND_FAILED, "Error procesando el reembolso. Intenta de nuevo.");
+            throw new RefundFailedException("Error procesando el reembolso. Intenta de nuevo.");
         }
         circuit.succeeded();
         final JsonNode refund = json.readTree(response.body());
         return new Refund(refund.path("refund_status").asString(null), refund.path("detail").asString(null));
     }
 
-    private static BookingException unavailable() {
-        return new BookingException(Reason.UNAVAILABLE,
-                "Servicio de reembolsos no disponible. Intenta de nuevo en unos minutos.");
+    private static DomainException unavailable() {
+        return new ServiceUnavailableException("Servicio de reembolsos no disponible. Intenta de nuevo en unos minutos.");
     }
 }

@@ -1,7 +1,8 @@
 package co.cinemaplus.booking.usecase;
 
-import co.cinemaplus.booking.model.exceptions.BookingException;
-import co.cinemaplus.booking.model.exceptions.BookingException.Reason;
+import co.cinemaplus.booking.model.exceptions.OperationInProgressException;
+import co.cinemaplus.booking.model.exceptions.SeatTakenException;
+import co.cinemaplus.booking.model.exceptions.ServiceUnavailableException;
 import co.cinemaplus.booking.model.purchase.Buyer;
 import co.cinemaplus.booking.model.purchase.Checkout;
 import co.cinemaplus.booking.model.purchase.CheckoutPolicy;
@@ -206,7 +207,7 @@ class World extends Clock implements PurchaseRepository, TicketRepository, Direc
     @Override
     public void issue(Purchase purchase, List<TicketSlip> slips) {
         if (seatTakenOnIssue) {
-            throw new BookingException(Reason.CONFLICT, "");
+            throw new SeatTakenException();
         }
         slips.forEach(slip -> tickets.put(slip.code(), new Ticket(tickets.size() + 1, purchase.id(), slip.code(), slip.seat(),
                 TicketStatus.ACTIVE, OffsetDateTime.now(this))));
@@ -336,7 +337,7 @@ class World extends Clock implements PurchaseRepository, TicketRepository, Direc
     @Override
     public Refund request(int orderId) {
         if (refund == null) {
-            throw new BookingException(Reason.UNAVAILABLE, "");
+            throw new ServiceUnavailableException("");
         }
         log.add("refund " + orderId);
         return refund;
@@ -345,7 +346,7 @@ class World extends Clock implements PurchaseRepository, TicketRepository, Direc
     @Override
     public <T> T exclusively(String name, Duration patience, Supplier<T> action) {
         if (busy) {
-            throw new BookingException(Reason.CONFLICT, "");
+            throw new OperationInProgressException();
         }
         return action.get();
     }

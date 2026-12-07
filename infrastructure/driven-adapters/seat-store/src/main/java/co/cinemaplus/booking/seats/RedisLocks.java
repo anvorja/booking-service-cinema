@@ -1,7 +1,6 @@
 package co.cinemaplus.booking.seats;
 
-import co.cinemaplus.booking.model.exceptions.BookingException;
-import co.cinemaplus.booking.model.exceptions.BookingException.Reason;
+import co.cinemaplus.booking.model.exceptions.OperationInProgressException;
 import co.cinemaplus.booking.model.purchase.gateways.Locks;
 import java.time.Duration;
 import java.util.List;
@@ -38,7 +37,7 @@ public class RedisLocks implements Locks {
         final long deadline = System.nanoTime() + patience.toNanos();
         while (!acquire(key, owner)) {
             if (System.nanoTime() >= deadline) {
-                throw new BookingException(Reason.CONFLICT, "Esta operación ya está en curso. Espera un momento.");
+                throw new OperationInProgressException();
             }
             pause();
         }

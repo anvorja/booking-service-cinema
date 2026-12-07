@@ -1,7 +1,6 @@
 package co.cinemaplus.booking.api;
 
-import co.cinemaplus.booking.model.exceptions.BookingException;
-import co.cinemaplus.booking.model.exceptions.BookingException.Reason;
+import co.cinemaplus.booking.model.exceptions.InvalidRequestException;
 import co.cinemaplus.booking.model.purchase.Cart;
 import co.cinemaplus.booking.model.purchase.Show;
 import java.time.LocalDate;
@@ -17,7 +16,7 @@ record PurchaseBody(int movieId, int quantity, LocalDate showDate, String showTi
         final Map<String, Integer> food = new LinkedHashMap<>();
         Objects.requireNonNullElse(concessions, List.<Item>of()).forEach(item -> {
             if (food.put(item.code(), item.quantity()) != null) {
-                throw new BookingException(Reason.MALFORMED, "Cada producto va una sola vez, con su cantidad.");
+                throw new InvalidRequestException("Cada producto va una sola vez, con su cantidad.");
             }
         });
         return new Cart(movieId, quantity, new Show(showtimeId, showDate, showTime),

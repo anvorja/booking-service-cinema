@@ -5,8 +5,7 @@ import co.cinemaplus.booking.api.PurchaseResponses.PurchaseRow;
 import co.cinemaplus.booking.api.PurchaseResponses.PurchaseView;
 import co.cinemaplus.booking.api.PurchaseResponses.QuoteView;
 import co.cinemaplus.booking.api.PurchaseResponses.TicketView;
-import co.cinemaplus.booking.model.exceptions.BookingException;
-import co.cinemaplus.booking.model.exceptions.BookingException.Reason;
+import co.cinemaplus.booking.model.exceptions.InvalidRequestException;
 import co.cinemaplus.booking.model.purchase.Buyer;
 import co.cinemaplus.booking.model.purchase.PurchaseFilter;
 import co.cinemaplus.booking.model.purchase.SeatQuery;
@@ -58,7 +57,7 @@ public class PurchaseController {
     public PurchaseView buy(@RequestBody PurchaseBody body, Authentication user,
                             @RequestHeader(name = "Idempotency-Key", required = false) String attempt) {
         if (attempt != null && (attempt.length() < MIN_KEY || attempt.length() > MAX_KEY)) {
-            throw new BookingException(Reason.MALFORMED, "Idempotency-Key debe tener entre 8 y 64 caracteres.");
+            throw new InvalidRequestException("Idempotency-Key debe tener entre 8 y 64 caracteres.");
         }
         return PurchaseView.of(buyTickets.buy(findPurchases.buyer(user.getName()), body.toCart(), attempt));
     }

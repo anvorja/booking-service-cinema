@@ -1,13 +1,13 @@
 package co.cinemaplus.booking.usecase.quotepurchase;
 
+import co.cinemaplus.booking.model.exceptions.NotFoundException;
+import co.cinemaplus.booking.model.exceptions.RejectedRequestException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-import co.cinemaplus.booking.model.exceptions.BookingException;
-import co.cinemaplus.booking.model.exceptions.BookingException.Reason;
 import co.cinemaplus.booking.model.purchase.Cart;
 import co.cinemaplus.booking.model.purchase.Movie;
 import co.cinemaplus.booking.model.purchase.PriceLine;
@@ -27,7 +27,7 @@ public class QuotePurchaseUseCase {
 
     public Movie movie(int movieId) {
         return directory.findMovie(movieId)
-                .orElseThrow(() -> new BookingException(Reason.NOT_FOUND, "Movie not found or not available"));
+                .orElseThrow(() -> new NotFoundException("Movie not found or not available"));
     }
 
     public List<Product> menu() {
@@ -54,7 +54,7 @@ public class QuotePurchaseUseCase {
                 .collect(Collectors.toMap(Product::code, Function.identity()));
         final List<String> unknown = selection.keySet().stream().filter(code -> !found.containsKey(code)).sorted().toList();
         if (!unknown.isEmpty()) {
-            throw new BookingException(Reason.REJECTED, "Productos no disponibles: " + String.join(", ", unknown));
+            throw new RejectedRequestException("Productos no disponibles: " + String.join(", ", unknown));
         }
         final Map<Product, Integer> food = new LinkedHashMap<>();
         selection.forEach((code, quantity) -> food.put(found.get(code), quantity));

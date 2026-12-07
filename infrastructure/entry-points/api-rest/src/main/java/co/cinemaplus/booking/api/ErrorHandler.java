@@ -1,7 +1,14 @@
 package co.cinemaplus.booking.api;
 
-import co.cinemaplus.booking.model.exceptions.BookingException;
-import co.cinemaplus.booking.model.exceptions.BookingException.Reason;
+import co.cinemaplus.booking.model.exceptions.ConflictException;
+import co.cinemaplus.booking.model.exceptions.DomainException;
+import co.cinemaplus.booking.model.exceptions.InvalidRequestException;
+import co.cinemaplus.booking.model.exceptions.NotAllowedException;
+import co.cinemaplus.booking.model.exceptions.NotAuthenticatedException;
+import co.cinemaplus.booking.model.exceptions.NotFoundException;
+import co.cinemaplus.booking.model.exceptions.RefundFailedException;
+import co.cinemaplus.booking.model.exceptions.RejectedRequestException;
+import co.cinemaplus.booking.model.exceptions.ServiceUnavailableException;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,34 +26,33 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 @RestControllerAdvice
 public class ErrorHandler {
     private static final Logger log = LoggerFactory.getLogger(ErrorHandler.class);
-    private static final String INVALID = "INVALID_REQUEST";
-    static final Map<Reason, HttpStatus> STATUS = Map.of(
-            Reason.MALFORMED, HttpStatus.UNPROCESSABLE_CONTENT,
-            Reason.REJECTED, HttpStatus.BAD_REQUEST,
-            Reason.UNAUTHORIZED, HttpStatus.UNAUTHORIZED,
-            Reason.FORBIDDEN, HttpStatus.FORBIDDEN,
-            Reason.NOT_FOUND, HttpStatus.NOT_FOUND,
-            Reason.CONFLICT, HttpStatus.CONFLICT,
-            Reason.REFUND_FAILED, HttpStatus.BAD_GATEWAY,
-            Reason.UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE);
+    static final Map<String, HttpStatus> STATUS_BY_CODE = Map.of(
+            InvalidRequestException.CODE, HttpStatus.UNPROCESSABLE_CONTENT,
+            RejectedRequestException.CODE, HttpStatus.BAD_REQUEST,
+            NotAuthenticatedException.CODE, HttpStatus.UNAUTHORIZED,
+            NotAllowedException.CODE, HttpStatus.FORBIDDEN,
+            NotFoundException.CODE, HttpStatus.NOT_FOUND,
+            ConflictException.CODE, HttpStatus.CONFLICT,
+            RefundFailedException.CODE, HttpStatus.BAD_GATEWAY,
+            ServiceUnavailableException.CODE, HttpStatus.SERVICE_UNAVAILABLE);
 
     @ExceptionHandler
-    public ResponseEntity<ErrorBody> onDomainError(BookingException error) {
-        log.warn("Petición rechazada: {}", error.getReason());
-        return respond(STATUS.get(error.getReason()), new ErrorBody(error.getReason().name(), error.getMessage()));
+    public ResponseEntity<ErrorBody> onDomainError(DomainException error) {
+        log.warn("Petición rechazada: {}", error.getCode());
+        return respond(STATUS_BY_CODE.get(error.getCode()), new ErrorBody(error.getCode(), error.getMessage()));
     }
 
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class,
         ServletRequestBindingException.class})
     public ResponseEntity<ErrorBody> onInvalidRequest() {
-        return respond(HttpStatus.UNPROCESSABLE_CONTENT, new ErrorBody(INVALID, "Petición inválida"));
+        return respond(HttpStatus.UNPROCESSABLE_CONTENT, new ErrorBody("INVALID_REQUEST", "Petición inválida"));
     }
 
     @ExceptionHandler({ErrorResponseException.class, NoResourceFoundException.class})
     public ResponseEntity<ErrorBody> onHttpError(Exception error) {
         final HttpStatus status = error instanceof ErrorResponseException http
                 ? HttpStatus.valueOf(http.getStatusCode().value()) : HttpStatus.NOT_FOUND;
-        return respond(status, new ErrorBody(INVALID, status.getReasonPhrase()));
+        return respond(status, new ErrorBody("INVALID_REQUEST", status.getReasonPhrase()));
     }
 
     @ExceptionHandler
